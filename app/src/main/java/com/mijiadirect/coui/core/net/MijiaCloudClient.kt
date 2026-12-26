@@ -12,7 +12,6 @@ import com.mijiadirect.coui.core.model.MijiaDevice
 import com.mijiadirect.coui.core.model.MijiaDeviceSpec
 import com.mijiadirect.coui.core.model.MijiaHome
 import com.mijiadirect.coui.core.model.MijiaPropSpec
-import com.mijiadirect.coui.core.model.MijiaRoom
 import com.mijiadirect.coui.core.model.SensorHistorySeries
 import com.mijiadirect.coui.core.spec.DeviceIconRepository
 import com.mijiadirect.coui.core.spec.MiotI18nCatalog
@@ -120,75 +119,34 @@ object MijiaCloudClient {
         }
     }
 
-    fun syncHomesAndDevices(context: Context): Result<SyncSummary> {
-        val session = MijiaStore.getAuthState(context)
-        val homeBody = JSONObject()
-            .put("limit", 150)
-            .put("fetch_share", true)
-            .put("fetch_share_dev", true)
-            .put("plat_form", 0)
-            .put("app_ver", 9)
+    private val inventorySync = InventorySync<SyncSummary>()
 
-        val homeJson = postCloudApi(context, "/app/v2/homeroom/gethome", homeBody)
-            .getOrElse { return Result.failure(it) }
-        val homeResult = homeJson.optJSONObject("result")
-            ?: return Result.failure(IllegalStateException(homeJson.optString("message").ifBlank { "获取家庭列表失败" }))
-
-        val homes = mutableListOf<MijiaHome>()
-        val didPlaceMap = HashMap<String, Quad>()
-        val allHomeDids = LinkedHashSet<String>()
-        var firstUid = ""
-
-        fun parseHomeArray(arr: JSONArray?, shared: Boolean) {
-            if (arr == null) return
-            for (i in 0 until arr.length()) {
-                val h = arr.optJSONObject(i) ?: continue
-                val hid = h.optString("id")
-                val hname = h.optString("name").ifBlank { if (shared) "共享家庭" else "我的家" }
-                val huid = h.optString("uid")
-                if (firstUid.isBlank() && !shared && huid.isNotBlank()) firstUid = huid
-                val hDids = mutableListOf<String>()
-                h.optJSONArray("dids")?.let { da ->
-                    for (j in 0 until da.length()) {
-                        val d = da.optString(j)
-                        if (d.isNotBlank()) {
-                            hDids.add(d)
-                            allHomeDids.add(d)
-                            didPlaceMap.putIfAbsent(d, Quad(hid, hname, "", "未分配房间"))
-                        }
-                    }
-                }
-                val rooms = mutableListOf<MijiaRoom>()
-                h.optJSONArray("roomlist")?.let { ra ->
-                    for (rIdx in 0 until ra.length()) {
-                        val r = ra.optJSONObject(rIdx) ?: continue
-                        val rid = r.optString("id")
-                        val rname = r.optString("name").ifBlank { "未命名房间" }
-                        val rDids = mutableListOf<String>()
-                        r.optJSONArray("dids")?.let { rda ->
-                            for (k in 0 until rda.length()) {
-                                val d = rda.optString(k)
-                                if (d.isNotBlank()) {
-                                    rDids.add(d)
-                                    allHomeDids.add(d)
-                                    didPlaceMap[d] = Quad(hid, hname, rid, rname)
-                                }
-                            }
-                        }
-                        rooms.add(MijiaRoom(id = rid, name = rname, dids = rDids))
-                    }
-                }
-                homes.add(MijiaHome(id = hid, name = hname, uid = huid, isShared = shared, rooms = rooms, dids = hDids))
-            }
+    fun syncHomesAndDevices(context: Context, force: Boolean = true): Result<SyncSummary> =
+        inventorySync.run(force, { android.os.SystemClock.elapsedRealtime() }) {
+            syncInventory(context.applicationContext)
         }
 
-        parseHomeArray(homeResult.optJSONArray("homelist"), shared = false)
-        parseHomeArray(homeResult.optJSONArray("share_home_list"), shared = true)
-
+    private fun syncInventory(context: Context): Result<SyncSummary> {
+        val session = MijiaStore.getAuthState(context)
+        if (!session.isAuthorized) return Result.failure(IllegalStateException("请先登录米家"))
+        val hadShared = MijiaStore.getHomes(context).any { it.isShared }
+        fun readHomes(): List<MijiaHome> {
+            val body = JSONObject().put("limit", 150).put("fetch_share", true)
+                .put("fetch_share_dev", true).put("plat_form", 0).put("app_ver", 9)
+            val response = postCloudApi(context, "/app/v2/homeroom/gethome", body).getOrThrow()
+            return DeviceInventory.homes(response, hadShared)
+        }
+        val previous = MijiaStore.getAllRawDevices(context)
+        val homes = readHomes()
+        val places = DeviceInventory.places(homes)
+        val allHomeDids = places.keys
+        val firstUid = homes.firstOrNull { !it.isShared && it.uid.isNotBlank() }?.uid.orEmpty()
+        val seen = mutableSetOf<String>()
         val deviceMap = LinkedHashMap<String, MijiaDevice>()
         val lanDir = LinkedHashMap<String, LanDeviceEntry>()
 
         fun fetchDevicePage(didsChunk: List<String>?): Boolean {
+            val cursors = mutableSetOf<String>()
             var startDid = ""
             for (page in 0 until 20) {
                 val req = JSONObject()
@@ -198,15 +156,18 @@ object MijiaCloudClient {
                 if (!didsChunk.isNullOrEmpty()) req.put("dids", JSONArray(didsChunk))
                 if (startDid.isNotBlank()) req.put("start_did", startDid)
                 val resp = postCloudApi(context, "/app/v2/home/device_list_page", req).getOrNull() ?: return false
-                val resObj = resp.optJSONObject("result") ?: return false
+                val resObj = DeviceInventory.result(resp)
                 val list = resObj.optJSONArray("list") ?: return false
                 for (i in 0 until list.length()) {
-                    val d = list.optJSONObject(i) ?: continue
-                    val did = d.optString("did")
+                    val d = list.optJSONObject(i) ?: return false
+                    val did = DeviceInventory.id(d.get("did"))
+                    seen.add(did)
                     val model = d.optString("model")
-                    if (did.isBlank() || model.startsWith("miwifi.") || model in BLACKLIST_MODELS) continue
+                    if (model.startsWith("miwifi.") || model in BLACKLIST_MODELS) continue
                     val baseDid = baseDeviceId(did)
-                    val place = didPlaceMap[did] ?: didPlaceMap[baseDid] ?: Quad("", "", "", "默认房间")
+                    val place = places[did] ?: places[baseDid] ?: continue
+                    if (model.isBlank() || d.isNull("model")) return false
+                    if (didsChunk == null && did in deviceMap) continue
                     val specType = d.optString("spec_type")
                     val localIp = d.optString("localip")
                     val token = d.optString("token")
@@ -234,11 +195,7 @@ object MijiaCloudClient {
                         token = token,
                     )
                 }
-                val hasMore = resObj.optBoolean("has_more", false)
-                val next = resObj.optString("next_start_did")
-                if (!hasMore) return true
-                if (next.isBlank() || next == startDid) return false
-                startDid = next
+                startDid = DeviceInventory.nextCursor(resObj, cursors) ?: return true
             }
             return false
         }
@@ -246,27 +203,27 @@ object MijiaCloudClient {
         if (!allHomeDids.toList().chunked(150).all { fetchDevicePage(it) } || !fetchDevicePage(null)) {
             return Result.failure(IllegalStateException("设备列表获取不完整，保留上次同步结果"))
         }
-        val currentAuth = MijiaStore.getAuthState(context)
-        if (!currentAuth.isAuthorized || currentAuth.cloudServer != session.cloudServer ||
-            (session.uid.isNotBlank() && session.uid != currentAuth.uid)) {
-            return Result.failure(IllegalStateException("登录状态已变更，已取消同步"))
+        val missing = DeviceInventory.reconcile(previous, deviceMap, places, seen) {
+            DeviceInventory.places(readHomes())
         }
-        if (firstUid.isNotBlank()) {
-            val auth = MijiaStore.getAuthState(context)
-            if (auth.uid != firstUid) {
-                MijiaStore.saveAuthState(context, auth.copy(uid = firstUid))
+        val oldLan = MijiaStore.getLanDirectory(context)
+        for (device in deviceMap.values) {
+            if (device.did !in seen && device.baseDid !in seen) {
+                oldLan[device.baseDid]?.let { lanDir.putIfAbsent(device.baseDid, it) }
             }
         }
-
-        MijiaStore.saveHomes(context, homes)
-        val previousOrder = MijiaStore.getAllRawDevices(context).mapIndexed { index, device -> device.did to index }.toMap()
+        val previousOrder = previous.mapIndexed { index, device -> device.did to index }.toMap()
         val finalDevices = deviceMap.values.sortedBy { previousOrder[it.did] ?: Int.MAX_VALUE }.map { dev ->
             val parent = if (dev.isSubSwitch) deviceMap[dev.baseDid] else null
             if (parent != null && dev.specType.isBlank()) dev.copy(specType = parent.specType, category = parent.category)
             else dev
         }
-        MijiaStore.saveAllRawDevices(context, finalDevices)
-        MijiaStore.saveLanDirectory(context, lanDir)
+        MijiaStore.publishInventory(context, session, firstUid, homes, finalDevices, lanDir)
+        TraceLogger.write("CloudSync", "家庭归属=${places.size} 详情=${seen.size} 移出本地列表=${missing.size} 共享家庭=${homes.count { it.isShared }}", context)
+        runCatching {
+            context.contentResolver.notifyChange(android.net.Uri.parse(
+                com.mijiadirect.coui.ipc.ProviderContract.PROVIDER_URI_STR), null)
+        }
 
         val onlineCount = finalDevices.count { it.isOnline }
         TraceLogger.write(
@@ -277,7 +234,6 @@ object MijiaCloudClient {
         return Result.success(SyncSummary(homes.size, finalDevices.size, onlineCount, lanDir.size))
     }
 
-    private data class Quad(val homeId: String, val homeName: String, val roomId: String, val roomName: String)
 
     fun extractUrnTypeShort(specType: String): String {
         val parts = specType.split(':')

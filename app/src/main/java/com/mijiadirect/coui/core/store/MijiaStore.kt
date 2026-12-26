@@ -145,6 +145,7 @@ object MijiaStore {
         )
     }
 
+    @Synchronized
     fun saveAuthState(context: Context, state: MijiaAuthState) {
         prefs(context).edit()
             .putString(KEY_ACCESS_TOKEN, state.accessToken)
@@ -157,6 +158,7 @@ object MijiaStore {
             .apply()
     }
 
+    @Synchronized
     fun clearAuth(context: Context, lastError: String = "") {
         // Remove account-derived data and LAN credentials, retaining user preferences and rules.
         optimisticPowerState.clear()
@@ -188,6 +190,7 @@ object MijiaStore {
             .apply()
     }
 
+    @Synchronized
     fun setCloudServer(context: Context, region: String) {
         prefs(context).edit().putString(KEY_CLOUD_SERVER, region.lowercase().ifBlank { "cn" }).apply()
     }
@@ -202,17 +205,24 @@ object MijiaStore {
         return runCatching { json.decodeFromString<List<MijiaHome>>(raw) }.getOrDefault(emptyList())
     }
 
-    fun saveHomes(context: Context, homes: List<MijiaHome>) {
-        prefs(context).edit().putString(KEY_HOMES_JSON, json.encodeToString(homes)).apply()
+    @Synchronized
+    fun publishInventory(context: Context, session: MijiaAuthState, owner: String,
+                         homes: List<MijiaHome>, devices: List<MijiaDevice>, lan: Map<String, LanDeviceEntry>) {
+        val current = getAuthState(context)
+        check(current.isAuthorized && current.cloudServer == session.cloudServer &&
+            (if (session.uid.isBlank()) current.refreshToken == session.refreshToken else session.uid == current.uid) &&
+            (owner.isBlank() || current.uid.isBlank() || owner == current.uid)) { "登录状态已变更，已取消同步" }
+        prefs(context).edit()
+            .putString(KEY_HOMES_JSON, json.encodeToString(homes))
+            .putString(KEY_DEVICES_JSON, json.encodeToString(devices))
+            .putString(KEY_LAN_DIR, json.encodeToString(lan))
+            .apply { if (owner.isNotBlank() && current.uid.isBlank()) putString(KEY_UID, owner) }
+            .apply()
     }
 
     fun getAllRawDevices(context: Context): List<MijiaDevice> {
         val raw = prefs(context).getString(KEY_DEVICES_JSON, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<MijiaDevice>>(raw) }.getOrDefault(emptyList())
-    }
-
-    fun saveAllRawDevices(context: Context, devices: List<MijiaDevice>) {
-        prefs(context).edit().putString(KEY_DEVICES_JSON, json.encodeToString(devices)).apply()
     }
 
     fun getSelectedHomeIds(context: Context): Set<String> =
@@ -401,10 +411,6 @@ object MijiaStore {
     fun getLanDirectory(context: Context): Map<String, LanDeviceEntry> {
         val raw = prefs(context).getString(KEY_LAN_DIR, null) ?: return emptyMap()
         return runCatching { json.decodeFromString<Map<String, LanDeviceEntry>>(raw) }.getOrDefault(emptyMap())
-    }
-
-    fun saveLanDirectory(context: Context, map: Map<String, LanDeviceEntry>) {
-        prefs(context).edit().putString(KEY_LAN_DIR, json.encodeToString(map)).apply()
     }
 
     fun isLanMiotEnabled(context: Context): Boolean =

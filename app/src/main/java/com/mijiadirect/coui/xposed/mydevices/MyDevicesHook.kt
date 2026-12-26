@@ -175,6 +175,8 @@ object MyDevicesHook {
                     mainHandler.post { syncHeaderDeviceCount(act, merged.size) }
                     return@hookMatchingMethods result
                 }
+                displayedTotalCount = nativeCards.size
+                if (homeRebindingInternal) mainHandler.post { syncHeaderDeviceCount(act, nativeCards.size) }
             }
             chain.proceed()
         }
@@ -818,6 +820,11 @@ object MyDevicesHook {
             mainHandler.post {
                 if (!dialog.isShowing || container.tag !== generation) return@post
                 if (bundle == null || !bundle.getBoolean("ok", false) || bundle.getString("did") != did) {
+                    if (syncDevices && bundle?.getBoolean("deviceMissing") == true) {
+                        dialog.dismiss()
+                        Toast.makeText(act, "设备已移出列表", Toast.LENGTH_SHORT).show()
+                        return@post
+                    }
                     if (loadingTv == null) {
                         Toast.makeText(act, "刷新失败，请稍后重试", Toast.LENGTH_SHORT).show()
                         return@post
@@ -1993,9 +2000,12 @@ object MyDevicesHook {
         }
     }
 
+    // Serialize reads so a slow pre-sync snapshot cannot overwrite a newer one.
+    private val snapshotWorker = Executors.newSingleThreadExecutor()
+
     private fun refreshSnapshotAsync(act: Activity, syncCloud: Boolean) {
         val appCtx = act.applicationContext
-        worker.execute {
+        snapshotWorker.execute {
             val b = HostProviderBridge.callProvider(
                 appCtx,
                 ProviderContract.METHOD_GET_DEVICESPACE_SNAPSHOT,

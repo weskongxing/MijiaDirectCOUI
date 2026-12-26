@@ -436,6 +436,7 @@ class MijiaDirectProvider : ContentProvider() {
         val dev = MijiaStore.findDevice(ctx, did)
             ?: return Bundle().apply {
                 putBoolean("ok", false)
+                putBoolean("deviceMissing", true)
                 putString("message", "未找到设备")
             }
         val spec = MiotSpecRepository.getLocalizedSpec(ctx, dev.specType)?.let { DeviceControls.scoped(dev, it) }
@@ -672,6 +673,10 @@ class MijiaDirectProvider : ContentProvider() {
     private fun handleGetDeviceSpaceSnapshot(ctx: Context, extras: Bundle?): Bundle {
         if (extras?.getBoolean("sync", false) == true) {
             bgExecutor.execute {
+                if (!MijiaStore.isMasterEnabled(ctx) || !MijiaStore.getAuthState(ctx).isAuthorized) return@execute
+                MijiaCloudClient.syncHomesAndDevices(ctx, force = false).onFailure {
+                    TraceLogger.write("CloudSync", "自动同步失败，保留列表 (${it.javaClass.simpleName})", ctx)
+                }
                 val devs = MijiaStore.getVisibleDevices(ctx)
                 MijiaCloudClient.syncPowerStates(ctx, devs)
                 notifyDataChanged(ctx)

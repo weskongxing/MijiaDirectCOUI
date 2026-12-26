@@ -110,6 +110,14 @@ fun DevicesPage(
     val xposedStatus by MijiaDirectApp.xposedStatus.collectAsState()
 
     var rev by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val prefs = MijiaStore.prefs(context)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == MijiaStore.KEY_DEVICES_JSON || key == MijiaStore.KEY_HOMES_JSON) rev++
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val auth = remember(rev) { MijiaStore.getAuthState(context) }
     val homes = remember(rev) { MijiaStore.getHomes(context) }
     val devices = remember(rev) { MijiaStore.getVisibleDevices(context) }
