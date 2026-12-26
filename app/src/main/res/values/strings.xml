@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">米家直连</string>
+    <string name="app_description">ColorOS 17 (COUI 17) 米家云端与局域网直连 · 设备空间/控制中心原生融合 · 半屏悬浮面板 · 小布语音秒级直通 · SystemUI 熔断保护 (libxposed API 102)</string>
+    <string name="qs_tile_panel_label">米家直连</string>
+    <string name="tab_devices">设备</string>
+    <string name="tab_control_center">控制中心</string>
+    <string name="tab_safety_settings">安全与设置</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">确定</string>
+    <string name="common_save">保存</string>
+    <string name="common_close">关闭</string>
+    <string name="common_done">完成</string>
+    <string name="common_manage">管理</string>
+    <string name="common_refresh">刷新</string>
+    <string name="common_search_devices">搜索设备名、房间、型号或 DID</string>
+</resources>
