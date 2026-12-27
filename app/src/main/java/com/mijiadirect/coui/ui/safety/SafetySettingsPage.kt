@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.safety
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentName
@@ -75,8 +77,8 @@ fun SafetySettingsPage(
         MijiaStore.getVisibleDevices(context).count { SafetyLockManager.isDeviceProtected(context, it) }
     }
 
-    val services = listOf("系统界面" to "com.android.systemui", "设备空间" to "com.heytap.mydevices",
-        "小布助手" to "com.heytap.speechassist")
+    val services = listOf(msg(R.string.ui_system_ui) to "com.android.systemui", msg(R.string.ui_device_space) to "com.heytap.mydevices",
+        msg(R.string.ui_breeno_351) to "com.heytap.speechassist")
     var restart by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showHideIconConfirm by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -95,12 +97,12 @@ fun SafetySettingsPage(
                     p.waitFor() == 0
                 }.getOrDefault(false)
             }
-            snackbarHostState.showSnackbar(if (ok) "已通过 Root 重启 $label" else "重启失败：需要 Root 权限 (KernelSU / Magisk)")
+            snackbarHostState.showSnackbar(if (ok) msg(R.string.ui_restarted_with_root, label) else msg(R.string.ui_restart_failed_root_required_kernelsu_magisk))
         }
     }
 
     CouiPage(
-        title = "设置",
+        title = msg(R.string.ui_settings),
         modifier = modifier,
         subtitle = "",
         topBarStyle = CouiTopBarStyle.SettingsHome,
@@ -110,13 +112,13 @@ fun SafetySettingsPage(
         snackbarHostState = snackbarHostState,
         overlays = {
             PromptDialog(
-                show = restart != null, title = "重启${restart?.first.orEmpty()}？",
-                summary = "需要 Root 权限，当前服务将暂时中断。",
+                show = restart != null, title = msg(R.string.ui_restart, restart?.first.orEmpty()),
+                summary = msg(R.string.ui_requires_root_service_will_be_interrupted_briefly),
                 renderInRootScaffold = true, onDismissRequest = { restart = null },
             ) {
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { restart = null },
-                    positive = DialogButtonBarAction("重启") {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { restart = null },
+                    positive = DialogButtonBarAction(msg(R.string.ui_restart_356)) {
                         restart?.let { (label, pkg) -> execRootRestart(pkg, label) }
                         restart = null
                     },
@@ -124,14 +126,14 @@ fun SafetySettingsPage(
             }
             PromptDialog(
                 show = showHideIconConfirm,
-                title = "隐藏桌面图标",
-                summary = "隐藏后可通过 LSPosed 模块设置或长按面板磁贴打开本应用。",
+                title = msg(R.string.ui_hide_launcher_icon),
+                summary = msg(R.string.ui_open_via_lsposed_or_press_and_hold_the_panel_tile),
                 renderInRootScaffold = true,
                 onDismissRequest = { showHideIconConfirm = false },
             ) {
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { showHideIconConfirm = false },
-                    positive = DialogButtonBarAction("隐藏", recommended = true) {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { showHideIconConfirm = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_hide), recommended = true) {
                         runCatching {
                             context.packageManager.setComponentEnabledSetting(
                                 launcherAliasCn,
@@ -147,36 +149,36 @@ fun SafetySettingsPage(
 
             PromptDialog(
                 show = showAboutDialog,
-                title = "关于米家直连",
-                summary = "版本 v${BuildConfig.VERSION_NAME}\n适配 ColorOS 17 的米家智能家居控制模块。",
+                title = msg(R.string.ui_about_mijia_direct),
+                summary = msg(R.string.ui_version_v_nxiaomi_home_controls_for_coloros_17, BuildConfig.VERSION_NAME),
                 renderInRootScaffold = true,
                 onDismissRequest = { showAboutDialog = false },
             ) {
                 DialogButtonBar(
                     negative = null,
-                    positive = DialogButtonBarAction("知道了", recommended = true) { showAboutDialog = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_got_it), recommended = true) { showAboutDialog = false },
                 )
             }
         },
     ) {
         // 1. SystemUI 60s Crash Fuse Protection
         item(key = "fuse_section") {
-            PreferenceCategory(title = "稳定性保护")
+            PreferenceCategory(title = msg(R.string.ui_stability))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         BasicComponent(
-                            title = if (fuse.tripped) "已触发熔断保护" else "防重启熔断正常",
-                            summary = "近期异常 ${fuse.crashCount} / ${fuse.threshold} 次",
+                            title = if (fuse.tripped) msg(R.string.ui_circuit_breaker_triggered) else msg(R.string.ui_restart_protection_active),
+                            summary = msg(R.string.ui_recent_crashes, fuse.crashCount, fuse.threshold),
                             endActions = {
                                 if (fuse.tripped || fuse.crashCount > 0) {
                                     TextButton(
-                                        text = "重置",
+                                        text = msg(R.string.ui_reset),
                                         colors = ButtonDefaults.textButtonColorsPrimary(),
                                         onClick = {
                                             MijiaStore.resetFuse(context)
                                             rev++
-                                            scope.launch { snackbarHostState.showSnackbar("已重置熔断计数") }
+                                            scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_crash_count_reset)) }
                                         },
                                     )
                                 }
@@ -186,7 +188,7 @@ fun SafetySettingsPage(
                     item {
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Text(
-                                text = "熔断阈值：${fuse.threshold} 次",
+                                text = msg(R.string.ui_crash_threshold, fuse.threshold),
                                 style = styles.bodyM,
                                 color = colors.labelPrimary,
                             )
@@ -202,7 +204,7 @@ fun SafetySettingsPage(
                     }
                     item {
                         SwitchPreference(
-                            title = "熔断时清理系统界面缓存",
+                            title = msg(R.string.ui_clear_system_ui_cache_when_triggered),
                             checked = fuse.clearSysUiData,
                             onCheckedChange = {
                                 MijiaStore.setFuseClearSysUiData(context, it)
@@ -216,31 +218,31 @@ fun SafetySettingsPage(
 
         // 2. Safety Lock, Appearance & Logs Navigation
         item(key = "core_prefs_section") {
-            PreferenceCategory(title = "安全与外观")
+            PreferenceCategory(title = msg(R.string.ui_security_and_appearance))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         ArrowPreference(
-                            title = "高危设备安全锁",
+                            title = msg(R.string.ui_safety_lock_328),
                             summary = if (SafetyLockManager.isEnabled(context)) {
-                                "已保护 $protectedCount 台设备"
+                                msg(R.string.ui_protected_devices, protectedCount)
                             } else {
-                                "已关闭"
+                                msg(R.string.ui_off_220)
                             },
                             onClick = onOpenSafetyLock,
                         )
                     }
                     item {
                         ArrowPreference(
-                            title = "外观与主题",
-                            summary = "深浅色与模糊效果",
+                            title = msg(R.string.ui_appearance),
+                            summary = msg(R.string.ui_theme_language_and_blur),
                             onClick = onOpenAppearance,
                         )
                     }
                     item {
                         ArrowPreference(
-                            title = "运行日志",
-                            summary = "查看与分享日志",
+                            title = msg(R.string.ui_logs),
+                            summary = msg(R.string.ui_view_and_share_logs),
                             onClick = onOpenLogViewer,
                         )
                     }
@@ -250,13 +252,13 @@ fun SafetySettingsPage(
 
         // 3. Stealth & Root Process Reload
         item(key = "stealth_and_root") {
-            PreferenceCategory(title = "隐身与重启")
+            PreferenceCategory(title = msg(R.string.ui_privacy_and_restart))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         SwitchPreference(
-                            title = "最近任务隐藏",
-                            summary = "防止清理后台时误关",
+                            title = msg(R.string.ui_hide_from_recents),
+                            summary = msg(R.string.ui_avoid_closing_the_app_accidentally),
                             checked = hideRecents,
                             onCheckedChange = { v ->
                                 MijiaStore.setHideRecents(context, v)
@@ -272,8 +274,8 @@ fun SafetySettingsPage(
                     }
                     item {
                         SwitchPreference(
-                            title = "隐藏桌面图标",
-                            summary = "可通过 LSPosed 或磁贴进入",
+                            title = msg(R.string.ui_hide_launcher_icon),
+                            summary = msg(R.string.ui_open_via_lsposed_or_tile),
                             checked = iconHidden,
                             onCheckedChange = { hide ->
                                 if (hide) {
@@ -293,7 +295,7 @@ fun SafetySettingsPage(
                     }
                     item {
                         io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference(
-                            title = "重启系统服务", summary = "需要 Root 权限",
+                            title = msg(R.string.ui_restart_service), summary = msg(R.string.ui_root_required),
                             items = services.map { it.first }, selectedIndex = -1, showValue = false,
                             onSelectedIndexChange = { restart = services[it] },
                         )
@@ -304,27 +306,27 @@ fun SafetySettingsPage(
 
         // 4. Desensitized Backup & 5-in-1 Diagnostic Export
         item(key = "backup_diag_section") {
-            PreferenceCategory(title = "备份与诊断")
+            PreferenceCategory(title = msg(R.string.ui_backup_and_diagnostics))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         BasicComponent(
-                            title = "导出配置备份",
-                            summary = "仅保存设置与磁贴，不含账号信息",
+                            title = msg(R.string.ui_export_settings),
+                            summary = msg(R.string.ui_settings_and_tiles_only_no_account_data),
                             onClick = onRequestExportBackup,
                         )
                     }
                     item {
                         BasicComponent(
-                            title = "导入配置备份",
-                            summary = "从本地文件恢复设置",
+                            title = msg(R.string.ui_import_settings),
+                            summary = msg(R.string.ui_restore_from_a_local_file),
                             onClick = onRequestImportBackup,
                         )
                     }
                     item {
                         BasicComponent(
-                            title = if (exportingDiag) "正在打包日志…" else "导出诊断日志包",
-                            summary = "打包运行与崩溃日志用于排查问题",
+                            title = if (exportingDiag) msg(R.string.ui_packaging_logs) else msg(R.string.ui_export_diagnostics),
+                            summary = msg(R.string.ui_include_runtime_and_crash_logs),
                             onClick = {
                                 if (exportingDiag) return@BasicComponent
                                 scope.launch {
@@ -333,12 +335,12 @@ fun SafetySettingsPage(
                                     exportingDiag = false
                                     res.fold(
                                         onSuccess = { exp ->
-                                            snackbarHostState.showSnackbar("已导出 ${exp.fileName}")
+                                            snackbarHostState.showSnackbar(msg(R.string.ui_exported, exp.fileName))
                                             runCatching {
-                                                context.startActivity(Intent.createChooser(DiagExporter.buildShareIntent(exp), "分享诊断日志"))
+                                                context.startActivity(Intent.createChooser(DiagExporter.buildShareIntent(exp), msg(R.string.ui_share_diagnostics)))
                                             }
                                         },
-                                        onFailure = { snackbarHostState.showSnackbar("导出失败：${it.message}") },
+                                        onFailure = { snackbarHostState.showSnackbar(msg(R.string.ui_export_failed, it.message)) },
                                     )
                                 }
                             },
@@ -350,12 +352,12 @@ fun SafetySettingsPage(
 
         // 5. About
         item(key = "about_section") {
-            PreferenceCategory(title = "关于")
+            PreferenceCategory(title = msg(R.string.ui_about))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         ArrowPreference(
-                            title = "米家直连",
+                            title = msg(R.string.ui_mijia_direct),
                             summary = "v${BuildConfig.VERSION_NAME}",
                             onClick = { showAboutDialog = true },
                         )

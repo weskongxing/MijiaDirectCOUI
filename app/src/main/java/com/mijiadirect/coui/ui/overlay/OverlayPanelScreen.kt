@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.overlay
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.content.Intent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
@@ -174,11 +176,7 @@ fun OverlayPanelScreen(
             "常用" -> homeFiltered.filter { it.did in favDids }
             else -> homeFiltered.filter { it.roomName.ifBlank { "默认房间" } == effectivePill }
         }
-        if (gridOrder.isEmpty()) visible
-        else {
-            val rank = gridOrder.withIndex().associate { it.value to it.index }
-            visible.sortedBy { rank[it.did] ?: Int.MAX_VALUE }
-        }
+        MijiaStore.inPanelOrder(visible, gridOrder) { it.did }
     }
 
     fun refreshLiveStates() {
@@ -207,6 +205,9 @@ fun OverlayPanelScreen(
             if (it in members) reordered.next() else it
         }
         MijiaStore.setQuickGridOrder(context, merged)
+        context.contentResolver.notifyChange(
+            android.net.Uri.parse(com.mijiadirect.coui.ipc.ProviderContract.PROVIDER_URI_STR), null,
+        )
         rev++
     }
 
@@ -245,7 +246,7 @@ fun OverlayPanelScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 TextButton(
-                                    text = "关闭", onClick = closePanel,
+                                    text = msg(R.string.ui_close), onClick = closePanel,
                                     minWidth = 60.dp, minHeight = 40.dp,
                                     insideMargin = PaddingValues(horizontal = 12.dp),
                                 )
@@ -253,7 +254,7 @@ fun OverlayPanelScreen(
                                 IconButton(onClick = { manageMode = !manageMode }) {
                                     Icon(
                                         COUIIcons.Tune,
-                                        contentDescription = "管理排序",
+                                        contentDescription = msg(R.string.ui_reorder),
                                         tint = if (manageMode) colors.primary else colors.labelSecondary,
                                     )
                                 }
@@ -261,7 +262,7 @@ fun OverlayPanelScreen(
                                     if (syncing) {
                                         CircularProgressIndicator(modifier = Modifier.size(18.dp))
                                     } else {
-                                        Icon(COUIIcons.Refresh, contentDescription = "刷新", tint = colors.labelSecondary)
+                                        Icon(COUIIcons.Refresh, contentDescription = msg(R.string.ui_refresh), tint = colors.labelSecondary)
                                     }
                                 }
                                 IconButton(
@@ -275,13 +276,13 @@ fun OverlayPanelScreen(
                                         closePanel()
                                     },
                                 ) {
-                                    Icon(COUIIcons.Settings, contentDescription = "打开主应用", tint = colors.labelSecondary)
+                                    Icon(COUIIcons.Settings, contentDescription = msg(R.string.ui_open_app), tint = colors.labelSecondary)
                                 }
                             }
                             val online = orderedDevices.count { it.isOnline }
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                                 Text(
-                                    text = "米家直连",
+                                    text = msg(R.string.ui_mijia_direct),
                                     style = styles.headlineXS.copy(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold),
                                     color = colors.labelPrimary,
                                 )
@@ -290,7 +291,7 @@ fun OverlayPanelScreen(
                                     Box(Modifier.size(7.dp).clip(CircleShape)
                                         .background(if (online > 0) colors.primary else colors.labelTertiary))
                                     Text(
-                                        text = "在线设备  $online / ${orderedDevices.size} 台",
+                                        text = msg(R.string.ui_online_280, online, orderedDevices.size),
                                         style = styles.bodyS.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                                         color = colors.labelPrimary,
                                     )
@@ -309,8 +310,8 @@ fun OverlayPanelScreen(
                         } else {
                             if (homes.size > 1) {
                                 OverlayDropdownPreference(
-                                    title = "家庭",
-                                    items = listOf("全部家庭") + homes.map { it.name },
+                                    title = msg(R.string.ui_home_281),
+                                    items = listOf(msg(R.string.ui_all_homes_245)) + homes.map { it.name },
                                     selectedIndex = homes.indexOfFirst { it.id == selectedHomeId } + 1,
                                     onSelectedIndexChange = { index ->
                                         selectedHomeId = homes.getOrNull(index - 1)?.id ?: "ALL"
@@ -330,7 +331,7 @@ fun OverlayPanelScreen(
                             ) {
                                 pills.forEach { pill ->
                                     Chip(
-                                        label = pill,
+                                        label = when (pill) { "全部" -> msg(R.string.ui_all); "常用" -> msg(R.string.ui_favorites_276); "默认房间" -> msg(R.string.ui_default_room); else -> pill },
                                         selected = effectivePill == pill,
                                         onClick = { selectedPill = pill },
                                     )
@@ -341,8 +342,8 @@ fun OverlayPanelScreen(
                             if (orderedDevices.isEmpty()) {
                                 Box(modifier = Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     EmptyState(
-                                        title = if (allDevices.isEmpty()) "尚未同步米家设备" else "该房间下暂无可见设备",
-                                        subtitle = "点击右上角设置图标进入米家直连主应用完成登录与同步",
+                                        title = if (allDevices.isEmpty()) msg(R.string.ui_no_devices_synced) else msg(R.string.ui_no_devices_in_this_room),
+                                        subtitle = msg(R.string.ui_open_settings_to_sign_in_and_sync_devices),
                                     )
                                 }
                             } else {
@@ -361,7 +362,7 @@ fun OverlayPanelScreen(
                                 var pointer by remember { mutableStateOf(Offset.Zero) }
                                 var dragWidth by remember { mutableIntStateOf(0) }
                                 var grab by remember { mutableStateOf(Offset.Zero) }
-                                val tilt = if (manageMode) rememberInfiniteTransition(label = "排序").animateFloat(
+                                val tilt = if (manageMode) rememberInfiniteTransition(label = msg(R.string.ui_sort)).animateFloat(
                                     -1.25f, 1.25f, infiniteRepeatable(tween(135), RepeatMode.Reverse), label = "轻摇"
                                 ) else null
                                 fun androidx.compose.foundation.lazy.grid.LazyGridItemInfo.origin() =
@@ -420,11 +421,11 @@ fun OverlayPanelScreen(
                                     val isOn = hasPower && powerMap[dev.did] == true
                                     val isSensor = RichTunerBuilder.isSensorOnlyDevice(dev)
                                     val summary = when {
-                                        !dev.isOnline -> "离线"
-                                        isSensor -> sensorSummaries[dev.did].orEmpty().ifBlank { "监测中" }
-                                        !hasPower || powerMap[dev.did] == null -> "在线"
-                                        isOn -> "已开启"
-                                        else -> "已关闭"
+                                        !dev.isOnline -> msg(R.string.ui_offline)
+                                        isSensor -> sensorSummaries[dev.did].orEmpty().ifBlank { msg(R.string.ui_monitoring) }
+                                        !hasPower || powerMap[dev.did] == null -> msg(R.string.ui_online)
+                                        isOn -> msg(R.string.ui_on_288)
+                                        else -> msg(R.string.ui_off_220)
                                     }
                                     OverlayDeviceCard(
                                         dev = dev,
@@ -448,7 +449,7 @@ fun OverlayPanelScreen(
                                                 withContext(Dispatchers.Main) {
                                                     rev++
                                                     if (r.isFailure) {
-                                                        snackbarHostState.showSnackbar("控制失败：${r.exceptionOrNull()?.message}")
+                                                        snackbarHostState.showSnackbar(msg(R.string.ui_control_failed, r.exceptionOrNull()?.message))
                                                     }
                                                 }
                                             }
@@ -530,21 +531,21 @@ fun OverlayPanelScreen(
             // Single-instance Safety Lock confirmation dialog
             PromptDialog(
                 show = safetyConfirmTarget != null,
-                title = "安全锁确认",
+                title = msg(R.string.ui_safety_lock),
                 renderInRootScaffold = parentSnackbar != null,
                 summary = safetyConfirmTarget?.let { (d, target) ->
                     val verb = when (target) {
-                        true -> "开启"
-                        false -> "关闭"
-                        null -> "切换"
+                        true -> msg(R.string.ui_turn_on)
+                        false -> msg(R.string.ui_turn_off)
+                        null -> msg(R.string.ui_toggle)
                     }
-                    "确认${verb}「${d.name}」？"
+                    msg(R.string.ui_confirm_action, verb, d.name)
                 },
                 onDismissRequest = { safetyConfirmTarget = null },
             ) {
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { safetyConfirmTarget = null },
-                    positive = DialogButtonBarAction("确认执行", recommended = true) {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { safetyConfirmTarget = null },
+                    positive = DialogButtonBarAction(msg(R.string.ui_confirm), recommended = true) {
                         val (d, target) = safetyConfirmTarget ?: return@DialogButtonBarAction
                         safetyConfirmTarget = null
                         scope.launch(Dispatchers.IO) {
@@ -552,7 +553,7 @@ fun OverlayPanelScreen(
                             withContext(Dispatchers.Main) {
                                 rev++
                                 snackbarHostState.showSnackbar(
-                                    if (r.isSuccess) "已执行「${d.name}」操作" else "执行失败：${r.exceptionOrNull()?.message}",
+                                    if (r.isSuccess) msg(R.string.ui_controlled, d.name) else msg(R.string.ui_failed_292, r.exceptionOrNull()?.message),
                                 )
                             }
                         }

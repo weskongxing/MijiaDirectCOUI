@@ -479,6 +479,13 @@ object MijiaStore {
         return nowInverted
     }
 
+    // Unranked devices retain inventory order after the explicitly sorted devices.
+    internal fun <T> inPanelOrder(items: List<T>, order: List<String>, id: (T) -> String): List<T> {
+        if (order.isEmpty()) return items
+        val rank = order.withIndex().associate { it.value to it.index }
+        return items.sortedBy { rank[id(it)] ?: Int.MAX_VALUE }
+    }
+
     fun getQuickGridOrder(context: Context): List<String> = readStringList(context, KEY_QUICK_GRID_ORDER)
     fun setQuickGridOrder(context: Context, order: List<String>) = writeStringList(context, KEY_QUICK_GRID_ORDER, order.distinct())
 

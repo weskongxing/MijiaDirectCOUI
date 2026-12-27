@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.core.spec
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.content.Context
 import com.mijiadirect.coui.core.model.CountdownSpec
 import com.mijiadirect.coui.core.model.MijiaActionSpec
@@ -444,21 +446,21 @@ object RichTunerBuilder {
             ?.let { DeviceControls.scoped(dev, it).hasPower(dev.subSwitchSiid) } == true
 
     fun formatMainAppDeviceSubtitle(context: Context, dev: MijiaDevice, powerOn: Boolean?): String {
-        val room = dev.roomName.ifBlank { "默认房间" }
-        if (!dev.isOnline) return "$room · 离线"
+        val room = dev.roomName.ifBlank { msg(R.string.ui_default_room) }
+        if (!dev.isOnline) return msg(R.string.ui_offline_522, room)
         val summary = MijiaStore.getSensorSummaries(context)[dev.did].orEmpty()
         if (isSensorOnlyDevice(dev)) {
-            return if (summary.isNotBlank()) "$room · $summary" else "$room · 在线监测"
+            return if (summary.isNotBlank()) "$room · $summary" else "$room · ${msg(R.string.ui_monitoring)}"
         }
         if (isCameraDevice(dev)) {
-            val stateText = when (powerOn) { false -> "已休眠"; true -> "监控中"; null -> "在线" }
-            return "$room · $stateText · 点按实况"
+            val stateText = when (powerOn) { false -> msg(R.string.ui_sleeping); true -> msg(R.string.ui_streaming); null -> msg(R.string.ui_online) }
+            return msg(R.string.ui_live_view, room, stateText)
         }
         val stateText = when (powerOn) {
-            true -> "已开启"
-            false -> "已关闭"
-            null -> "在线"
+            true -> msg(R.string.ui_on_288)
+            false -> msg(R.string.ui_off_220)
+            null -> msg(R.string.ui_online)
         }
-        return if (summary.isNotBlank()) "$room · $stateText · $summary" else "$room · $stateText · 点按调参"
+        return if (summary.isNotBlank()) "$room · $stateText · $summary" else "$room · $stateText"
     }
 }

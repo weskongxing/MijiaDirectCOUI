@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.components
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.graphics.Bitmap
 import com.mijiadirect.coui.xposed.mydevices.MyDevicesHook
 import io.github.suqi8.coui.kmp.menu.OverlayIconDropdownMenu
@@ -84,10 +86,10 @@ fun DeviceTunerContent(
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(minWidth = 60.dp, minHeight = 40.dp,
                     insideMargin = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-                    text = "关闭", onClick = onClose)
+                    text = msg(R.string.ui_close), onClick = onClose)
                 if (menu.isNotEmpty()) {
                     OverlayIconDropdownMenu(entry = DropdownEntry(menu)) {
-                        Icon(COUIIcons.Basic.More, contentDescription = "更多选项")
+                        Icon(COUIIcons.Basic.More, contentDescription = msg(R.string.ui_more_options))
                     }
                 }
             }
@@ -138,7 +140,7 @@ private fun CameraLiveStageCard(
     var muted by remember { mutableStateOf(true) }
     var quality by remember(device.did) { mutableIntStateOf(MijiaStore.getCameraQuality(context, device.did)) }
     var showPtz by remember { mutableStateOf(false) }
-    var statusLabel by remember { mutableStateOf("连接实况中…") }
+    var statusLabel by remember { mutableStateOf(msg(R.string.ui_connecting)) }
     var coverBitmap by remember(device.did) { mutableStateOf<Bitmap?>(null) }
     var activeSurface by remember { mutableStateOf<Surface?>(null) }
 
@@ -173,7 +175,7 @@ private fun CameraLiveStageCard(
                 coverBitmap?.let { bmp ->
                     Image(
                         bitmap = bmp.asImageBitmap(),
-                        contentDescription = "摄像机封面",
+                        contentDescription = msg(R.string.ui_camera_preview),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -188,7 +190,7 @@ private fun CameraLiveStageCard(
                                     scope.launch(Dispatchers.IO) {
                                         val ok = CameraBridgeClient.startStream(context, device, s, quality, muted)
                                         withContext(Dispatchers.Main) {
-                                            statusLabel = if (ok) "LIVE" else "未连接实况"
+                                            statusLabel = if (ok) "LIVE" else msg(R.string.ui_live_view_unavailable)
                                         }
                                     }
                                 }
@@ -230,10 +232,10 @@ private fun CameraLiveStageCard(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                     TextButton(
-                        text = "米家全屏 ↗",
+                        text = msg(R.string.ui_open_xiaomi_home),
                         onClick = {
                             if (!CameraBridgeClient.launchMijiaNativeDeviceDetail(context, device)) {
-                                onStatusMessage("未安装官方米家应用")
+                                onStatusMessage(msg(R.string.ui_xiaomi_home_is_not_installed))
                             }
                         },
                     )
@@ -246,7 +248,7 @@ private fun CameraLiveStageCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Chip(
-                    label = if (muted) "静音" else "有声",
+                    label = if (muted) msg(R.string.ui_mute) else msg(R.string.ui_sound),
                     selected = !muted,
                     onClick = {
                         muted = !muted
@@ -254,9 +256,9 @@ private fun CameraLiveStageCard(
                     },
                 )
                 val qualityText = when (quality) {
-                    3 -> "画质: 超清"
-                    1 -> "画质: 流畅"
-                    else -> "画质: 自动"
+                    3 -> msg(R.string.ui_quality_hd)
+                    1 -> msg(R.string.ui_quality_sd)
+                    else -> msg(R.string.ui_quality_auto)
                 }
                 Chip(
                     label = qualityText,
@@ -274,21 +276,21 @@ private fun CameraLiveStageCard(
                     },
                 )
                 Chip(
-                    label = "云台",
+                    label = msg(R.string.ui_pan_and_tilt),
                     selected = showPtz,
                     onClick = { showPtz = !showPtz },
                 )
                 Chip(
-                    label = "重连",
+                    label = msg(R.string.ui_reconnect),
                     selected = false,
                     onClick = {
-                        statusLabel = "正在重连…"
+                        statusLabel = msg(R.string.ui_reconnecting)
                         activeSurface?.let { s ->
                             scope.launch(Dispatchers.IO) {
                                 CameraBridgeClient.stopStream(context, device.baseDid)
                                 val ok = CameraBridgeClient.startStream(context, device, s, quality, muted)
                                 withContext(Dispatchers.Main) {
-                                    statusLabel = if (ok) "LIVE · 已重连" else "重连失败"
+                                    statusLabel = if (ok) msg(R.string.ui_live_reconnected) else msg(R.string.ui_connection_failed)
                                 }
                             }
                         }
@@ -302,7 +304,7 @@ private fun CameraLiveStageCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("← 左转" to 1, "↑ 上仰" to 3, "↓ 下俯" to 4, "→ 右转" to 2).forEach { (lbl, dir) ->
+                    listOf(msg(R.string.ui_left) to 1, msg(R.string.ui_up) to 3, msg(R.string.ui_down) to 4, msg(R.string.ui_right) to 2).forEach { (lbl, dir) ->
                         TextButton(
                             text = lbl,
                             onClick = {

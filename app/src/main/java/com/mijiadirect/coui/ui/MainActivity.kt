@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.app.ActivityManager
 import android.os.Bundle
 import android.widget.Toast
@@ -27,10 +29,10 @@ class MainActivity : ComponentActivity() {
             val payload = BackupManager.exportFromStore(this)
             contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(payload.toByteArray(Charsets.UTF_8))
-            } ?: error("无法打开输出文件流")
+            } ?: error(msg(R.string.ui_cannot_open_output_stream))
         }.fold(
-            onSuccess = { Toast.makeText(this, "脱敏配置备份已导出", Toast.LENGTH_SHORT).show() },
-            onFailure = { Toast.makeText(this, "导出失败：${it.message}", Toast.LENGTH_LONG).show() },
+            onSuccess = { Toast.makeText(this, msg(R.string.ui_sanitized_backup_exported), Toast.LENGTH_SHORT).show() },
+            onFailure = { Toast.makeText(this, msg(R.string.ui_export_failed, it.message), Toast.LENGTH_LONG).show() },
         )
     }
 
@@ -41,16 +43,16 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val raw = contentResolver.openInputStream(uri)?.use { ins ->
                 val buf = ins.readBytes()
-                if (buf.size > BackupManager.MAX_IMPORT_BYTES) error("备份文件超过 1MB 限制")
+                if (buf.size > BackupManager.MAX_IMPORT_BYTES) error(msg(R.string.ui_backup_exceeds_1_mb))
                 buf.toString(Charsets.UTF_8)
-            } ?: error("无法读取备份文件")
+            } ?: error(msg(R.string.ui_cannot_read_backup))
             BackupManager.importIntoStore(this, raw).getOrThrow()
         }.fold(
             onSuccess = { count ->
                 themeConfig = MijiaStore.getThemeConfig(this)
-                Toast.makeText(this, "已恢复 $count 项配置并同步全部磁贴", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, msg(R.string.ui_restored_settings_and_synced_tiles, count), Toast.LENGTH_LONG).show()
             },
-            onFailure = { Toast.makeText(this, "恢复失败：${it.message}", Toast.LENGTH_LONG).show() },
+            onFailure = { Toast.makeText(this, msg(R.string.ui_restore_failed, it.message), Toast.LENGTH_LONG).show() },
         )
     }
 

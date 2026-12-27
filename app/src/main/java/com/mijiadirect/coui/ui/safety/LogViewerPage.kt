@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.safety
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -76,56 +78,56 @@ fun LogViewerPage(
         }
     }
 
-    val tags = listOf("ALL" to "全部", "XposedService" to "Xposed", "Voice" to "语音", "HomeAuto" to "自动化", "Scene" to "场景", "Security" to "安全", "Camera" to "摄像机")
+    val tags = listOf("ALL" to msg(R.string.ui_all), "XposedService" to "Xposed", "Voice" to msg(R.string.ui_voice), "HomeAuto" to msg(R.string.ui_automation_311), "Scene" to msg(R.string.ui_scenes), "Security" to msg(R.string.ui_security), "Camera" to msg(R.string.ui_camera))
 
     CouiPage(
-        title = "运行日志",
+        title = msg(R.string.ui_logs),
         modifier = modifier,
-        subtitle = "共 ${filtered.size} 条",
+        subtitle = msg(R.string.ui_entries, filtered.size),
         onBack = onBack,
         topBarStyle = CouiTopBarStyle.Small,
         snackbarHostState = snackbarHostState,
         overlays = {
-            PromptDialog(show = confirmClear, title = "清空全部日志？",
-                summary = "将删除全部运行记录，包括当前筛选范围以外的日志。",
+            PromptDialog(show = confirmClear, title = msg(R.string.ui_clear_all_logs),
+                summary = msg(R.string.ui_this_also_removes_entries_outside_the_current_filt),
                 renderInRootScaffold = true, onDismissRequest = { confirmClear = false }) {
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { confirmClear = false },
-                    positive = DialogButtonBarAction("清空") {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { confirmClear = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_clear)) {
                         TraceLogger.clearLogs(context)
                         confirmClear = false
                         rev++
-                        scope.launch { snackbarHostState.showSnackbar("已清空追踪日志") }
+                        scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_logs_cleared)) }
                     },
                 )
             }
         },
         actions = {
             IconButton(onClick = { rev++ }) {
-                Icon(COUIIcons.Refresh, contentDescription = "刷新", tint = colors.labelPrimary)
+                Icon(COUIIcons.Refresh, contentDescription = msg(R.string.ui_refresh), tint = colors.labelPrimary)
             }
             IconButton(onClick = {
                 val cm = context.getSystemService(ClipboardManager::class.java)
                 cm?.setPrimaryClip(ClipData.newPlainText("MijiaDirectLogs", filtered.joinToString("\n")))
-                scope.launch { snackbarHostState.showSnackbar("已复制 ${filtered.size} 条日志到剪贴板") }
+                scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_copied_entries, filtered.size)) }
             }) {
-                Icon(COUIIcons.Copy, contentDescription = "复制", tint = colors.labelPrimary)
+                Icon(COUIIcons.Copy, contentDescription = msg(R.string.ui_copy), tint = colors.labelPrimary)
             }
             IconButton(onClick = {
                 scope.launch {
                     val res = withContext(Dispatchers.IO) { DiagExporter.exportDiagnosticZip(context) }
                     res.fold(
                         onSuccess = { exp ->
-                            runCatching { context.startActivity(Intent.createChooser(DiagExporter.buildShareIntent(exp), "分享诊断日志")) }
+                            runCatching { context.startActivity(Intent.createChooser(DiagExporter.buildShareIntent(exp), msg(R.string.ui_share_diagnostics))) }
                         },
-                        onFailure = { snackbarHostState.showSnackbar("导出失败：${it.message}") },
+                        onFailure = { snackbarHostState.showSnackbar(msg(R.string.ui_export_failed, it.message)) },
                     )
                 }
             }) {
-                Icon(COUIIcons.Share, contentDescription = "导出 ZIP", tint = colors.labelPrimary)
+                Icon(COUIIcons.Share, contentDescription = msg(R.string.ui_export_zip), tint = colors.labelPrimary)
             }
             IconButton(onClick = { confirmClear = true }) {
-                Icon(COUIIcons.Delete, contentDescription = "清空", tint = colors.labelPrimary)
+                Icon(COUIIcons.Delete, contentDescription = msg(R.string.ui_clear), tint = colors.labelPrimary)
             }
         },
     ) {
@@ -134,7 +136,7 @@ fun LogViewerPage(
                 TextField(
                     value = search,
                     onValueChange = { search = it },
-                    label = "按关键词过滤日志内容",
+                    label = msg(R.string.ui_filter_logs),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -156,8 +158,8 @@ fun LogViewerPage(
         if (filtered.isEmpty()) {
             item(key = "empty_logs") {
                 EmptyState(
-                    title = "暂无日志",
-                    subtitle = "触发控制或联动后将在此显示",
+                    title = msg(R.string.ui_no_logs),
+                    subtitle = msg(R.string.ui_control_a_device_or_run_a_rule_to_see_logs),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                 )
             }

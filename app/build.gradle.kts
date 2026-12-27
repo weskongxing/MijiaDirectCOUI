@@ -4,6 +4,25 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Explicit Hans beats a secondary English locale on multilingual devices.
+abstract class HansResources : DefaultTask() {
+    @get:InputFile abstract val strings: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction fun generate() {
+        val target = output.file("values-b+zh+Hans/strings.xml").get().asFile
+        target.parentFile.mkdirs()
+        strings.get().asFile.copyTo(target, overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val task = tasks.register<HansResources>("generateHans${variant.name.replaceFirstChar { it.uppercase() }}") {
+        strings.set(layout.projectDirectory.file("src/main/res/values/strings.xml"))
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(task, HansResources::output)
+}
+
 android {
     namespace = "com.mijiadirect.coui"
     compileSdk = 37
@@ -11,6 +30,7 @@ android {
     defaultConfig {
         applicationId = "com.mijiadirect.coui"
         minSdk = 33
+        androidResources.localeFilters += listOf("zh", "en", "b+zh+Hans", "b+zh+Hant")
         targetSdk = 37
         versionCode = 201
         versionName = "1.0.0"
@@ -53,7 +73,8 @@ android {
     }
 
     packaging {
-        dex.useLegacyPackaging = true
+        // Uncompressed DEX can be mapped directly, avoiding a second installed copy.
+        dex.useLegacyPackaging = providers.gradleProperty("directDex").orNull != "true"
         resources {
             merges += "META-INF/xposed/*"
             excludes += setOf(

@@ -41,7 +41,7 @@ fun PanelDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PromptDialog(show, title, summary, renderInRootScaffold, onDismissRequest) {
-        Column(Modifier.fillMaxWidth(), content = content)
+        SheetColumn(Modifier.fillMaxWidth(), content = content)
     }
 }
 

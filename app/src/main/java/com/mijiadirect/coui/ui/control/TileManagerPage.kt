@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.control
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -81,15 +83,15 @@ fun TileManagerPage(
             rev++
             snackbarHostState.showSnackbar(
                 res.fold(
-                    onSuccess = { "已同步 ${it.size} 个米家手动控制场景" },
-                    onFailure = { "同步场景失败：${it.message}" },
+                    onSuccess = { msg(R.string.ui_synced_scenes, it.size) },
+                    onFailure = { msg(R.string.ui_sync_failed, it.message) },
                 ),
             )
         }
     }
 
     CouiPage(
-        title = "快捷磁贴管理",
+        title = msg(R.string.ui_manage_quick_tiles),
         modifier = modifier,
         subtitle = "",
         onBack = onBack,
@@ -100,7 +102,7 @@ fun TileManagerPage(
                 if (syncingScenes) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp))
                 } else {
-                    Icon(COUIIcons.Refresh, contentDescription = "同步手动场景", tint = COUITheme.colorScheme.labelPrimary)
+                    Icon(COUIIcons.Refresh, contentDescription = msg(R.string.ui_sync_scenes), tint = COUITheme.colorScheme.labelPrimary)
                 }
             }
         },
@@ -108,16 +110,16 @@ fun TileManagerPage(
             // Add Device Tile Picker
             PanelDialog(
                 show = showAddDeviceDialog,
-                title = "添加设备磁贴",
-                summary = "选择要添加到控制中心的设备",
+                title = msg(R.string.ui_add_device_tile),
+                summary = msg(R.string.ui_choose_a_device_for_control_center),
                 onDismissRequest = { showAddDeviceDialog = false },
             ) {
                 val boundDids = boundDevices.map { it.second }.toSet()
                 val available = devices.filter { it.did !in boundDids }
                 if (available.isEmpty()) {
                     EmptyState(
-                        title = "没有可新增的设备",
-                        subtitle = if (devices.isEmpty()) "请先在设备页同步米家设备" else "所有可见设备均已绑定磁贴",
+                        title = msg(R.string.ui_no_more_devices),
+                        subtitle = if (devices.isEmpty()) msg(R.string.ui_sync_devices_first_159) else msg(R.string.ui_all_devices_already_have_tiles),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).padding(horizontal = 16.dp),
                     )
                 } else {
@@ -133,12 +135,12 @@ fun TileManagerPage(
                                     item {
                                         BasicComponent(
                                             title = dev.name,
-                                            summary = "${dev.roomName.ifBlank { "默认房间" }} · ${if (dev.isOnline) "在线" else "离线"}",
+                                            summary = "${dev.roomName.ifBlank { msg(R.string.ui_default_room) }} · ${if (dev.isOnline) msg(R.string.ui_online) else msg(R.string.ui_offline)}",
                                             onClick = {
                                                 val slot = TileSlotManager.findNextFreeDeviceSlot(context)
                                                 showAddDeviceDialog = false
                                                 if (slot == null) {
-                                                    scope.launch { snackbarHostState.showSnackbar("48 个设备磁贴槽位已满") }
+                                                    scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_all_48_device_slots_are_full)) }
                                                 } else {
                                                     TileSlotManager.bindDeviceSlot(context, slot, dev.did, requestAddToQs = true)
                                                     rev++
@@ -152,7 +154,7 @@ fun TileManagerPage(
                     }
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("关闭") { showAddDeviceDialog = false },
+                    negative = DialogButtonBarAction(msg(R.string.ui_close)) { showAddDeviceDialog = false },
                     positive = null,
                 )
             }
@@ -160,16 +162,16 @@ fun TileManagerPage(
             // Add Scene Tile Picker
             PanelDialog(
                 show = showAddSceneDialog,
-                title = "添加场景磁贴",
-                summary = "选择要添加到控制中心的手动场景",
+                title = msg(R.string.ui_add_scene_tile),
+                summary = msg(R.string.ui_choose_a_scene_for_control_center),
                 onDismissRequest = { showAddSceneDialog = false },
             ) {
                 val boundSceneIds = boundScenes.map { it.second.sceneId }.toSet()
                 val available = scenes.filter { it.sceneId !in boundSceneIds }
                 if (available.isEmpty()) {
                     EmptyState(
-                        title = "暂无可绑定的手动场景",
-                        subtitle = "可点击右上角刷新按钮从米家云端拉取手动控制场景",
+                        title = msg(R.string.ui_no_available_scenes),
+                        subtitle = msg(R.string.ui_tap_refresh_to_fetch_scenes),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).padding(horizontal = 16.dp),
                     )
                 } else {
@@ -185,12 +187,12 @@ fun TileManagerPage(
                                     item {
                                         BasicComponent(
                                             title = scn.name,
-                                            summary = "${scn.homeName.ifBlank { "米家家庭" }} · ID ${scn.sceneId}",
+                                            summary = "${scn.homeName.ifBlank { msg(R.string.ui_xiaomi_home_169) }} · ID ${scn.sceneId}",
                                             onClick = {
                                                 val slot = TileSlotManager.findNextFreeSceneSlot(context)
                                                 showAddSceneDialog = false
                                                 if (slot == null) {
-                                                    scope.launch { snackbarHostState.showSnackbar("48 个场景磁贴槽位已满") }
+                                                    scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_all_48_scene_slots_are_full)) }
                                                 } else {
                                                     TileSlotManager.bindSceneSlot(context, slot, scn, requestAddToQs = true)
                                                     rev++
@@ -204,18 +206,18 @@ fun TileManagerPage(
                     }
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("刷新场景") {
+                    negative = DialogButtonBarAction(msg(R.string.ui_refresh_scenes)) {
                         showAddSceneDialog = false
                         refreshScenes()
                     },
-                    positive = DialogButtonBarAction("关闭", recommended = true) { showAddSceneDialog = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_close), recommended = true) { showAddSceneDialog = false },
                 )
             }
 
             // 26-category Custom Icon Picker
             PanelDialog(
                 show = iconPickerTarget != null,
-                title = "选择磁贴图标",
+                title = msg(R.string.ui_tile_icon),
                 summary = iconPickerTarget?.second,
                 onDismissRequest = { iconPickerTarget = null },
             ) {
@@ -233,7 +235,7 @@ fun TileManagerPage(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Chip(
-                            label = "自动识别",
+                            label = msg(R.string.ui_automatic_173),
                             selected = currentCat == "AUTO",
                             onClick = {
                                 MijiaStore.setCustomTileIcon(context, targetKey, null)
@@ -257,7 +259,7 @@ fun TileManagerPage(
                     }
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("关闭") { iconPickerTarget = null },
+                    negative = DialogButtonBarAction(msg(R.string.ui_close)) { iconPickerTarget = null },
                     positive = null,
                 )
             }
@@ -265,13 +267,13 @@ fun TileManagerPage(
     ) {
         // 1. Panel Quick Tile
         item(key = "panel_tile_card") {
-            PreferenceCategory(title = "控制中心")
+            PreferenceCategory(title = msg(R.string.ui_control_center))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         io.github.suqi8.coui.kmp.preference.ArrowPreference(
-                            title = "添加独立快捷磁贴",
-                            summary = "可选的 1×1 入口，点击打开完整面板",
+                            title = msg(R.string.ui_add_panel_tile),
+                            summary = msg(R.string.ui_optional_1_1_shortcut_to_the_panel),
                             onClick = { TileSlotManager.requestAddPanelTile(context) },
                         )
                     }
@@ -281,34 +283,34 @@ fun TileManagerPage(
 
         // 2. Device Tile Slots (1..48)
         item(key = "device_tiles_section") {
-            PreferenceCategory(title = "设备磁贴 (${boundDevices.size}/${MijiaStore.TILE_SLOT_COUNT})")
+            PreferenceCategory(title = msg(R.string.ui_device_tiles, boundDevices.size, MijiaStore.TILE_SLOT_COUNT))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         io.github.suqi8.coui.kmp.preference.ArrowPreference(
-                            title = "新增设备磁贴",
-                            summary = "单击开关，长按调节参数",
+                            title = msg(R.string.ui_new_device_tile),
+                            summary = msg(R.string.ui_tap_to_toggle_hold_for_controls),
                             onClick = { showAddDeviceDialog = true },
                         )
                     }
                     boundDevices.forEach { (slot, did) ->
                         val dev = MijiaStore.findDevice(context, did)
-                        val title = dev?.name ?: "未知设备 ($did)"
+                        val title = dev?.name ?: msg(R.string.ui_unknown_device, did)
                         val iconKey = "dev:$did"
                         val customCat = customIcons[iconKey]
-                        val catLabel = TileIconRenderer.ICON_CATALOG.firstOrNull { it.key == customCat }?.label ?: "自动图标"
+                        val catLabel = TileIconRenderer.ICON_CATALOG.firstOrNull { it.key == customCat }?.label ?: msg(R.string.ui_auto_icon)
                         item {
                             BasicComponent(
-                                title = "槽位 #$slot · $title",
-                                summary = "${dev?.roomName?.ifBlank { "默认房间" } ?: "离线"} · $catLabel",
+                                title = msg(R.string.ui_slot, slot, title),
+                                summary = "${dev?.roomName?.ifBlank { msg(R.string.ui_default_room) } ?: msg(R.string.ui_offline)} · $catLabel",
                                 endActions = {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TextButton(
-                                            text = "图标",
+                                            text = msg(R.string.ui_icon),
                                             onClick = { iconPickerTarget = iconKey to title },
                                         )
                                         TextButton(
-                                            text = "解绑",
+                                            text = msg(R.string.ui_unlink),
                                             onClick = {
                                                 TileSlotManager.bindDeviceSlot(context, slot, "", requestAddToQs = false)
                                                 rev++
@@ -328,43 +330,43 @@ fun TileManagerPage(
 
         // 3. Manual Scene Tile Slots (1..48)
         item(key = "scene_tiles_section") {
-            PreferenceCategory(title = "场景磁贴 (${boundScenes.size}/${MijiaStore.TILE_SLOT_COUNT})")
+            PreferenceCategory(title = msg(R.string.ui_scene_tiles, boundScenes.size, MijiaStore.TILE_SLOT_COUNT))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         io.github.suqi8.coui.kmp.preference.ArrowPreference(
-                            title = "新增场景磁贴",
-                            summary = "已同步 ${scenes.size} 个手动场景",
+                            title = msg(R.string.ui_new_scene_tile),
+                            summary = msg(R.string.ui_synced_scenes_186, scenes.size),
                             onClick = { showAddSceneDialog = true },
                         )
                     }
                     boundScenes.forEach { (slot, scn) ->
                         val iconKey = "scene:${scn.sceneId}"
                         val customCat = customIcons[iconKey]
-                        val catLabel = TileIconRenderer.ICON_CATALOG.firstOrNull { it.key == customCat }?.label ?: "自动图标"
+                        val catLabel = TileIconRenderer.ICON_CATALOG.firstOrNull { it.key == customCat }?.label ?: msg(R.string.ui_auto_icon)
                         item {
                             BasicComponent(
-                                title = "场景 #$slot · ${scn.name}",
-                                summary = "${scn.homeName.ifBlank { "手动场景" }} · $catLabel",
+                                title = msg(R.string.ui_scene, slot, scn.name),
+                                summary = "${scn.homeName.ifBlank { msg(R.string.ui_manual_scene) }} · $catLabel",
                                 endActions = {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TextButton(
-                                            text = "执行",
+                                            text = msg(R.string.ui_run),
                                             onClick = {
                                                 scope.launch {
                                                     val res = withContext(Dispatchers.IO) { MijiaCloudClient.executeManualScene(context, scn) }
                                                     snackbarHostState.showSnackbar(
-                                                        if (res.isSuccess) "⚡ 已执行「${scn.name}」" else "执行失败：${res.exceptionOrNull()?.message}",
+                                                        if (res.isSuccess) msg(R.string.ui_ran, scn.name) else msg(R.string.ui_failed, res.exceptionOrNull()?.message),
                                                     )
                                                 }
                                             },
                                         )
                                         TextButton(
-                                            text = "图标",
+                                            text = msg(R.string.ui_icon),
                                             onClick = { iconPickerTarget = iconKey to scn.name },
                                         )
                                         TextButton(
-                                            text = "解绑",
+                                            text = msg(R.string.ui_unlink),
                                             onClick = {
                                                 TileSlotManager.bindSceneSlot(context, slot, null, requestAddToQs = false)
                                                 rev++

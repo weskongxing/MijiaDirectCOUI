@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PanelTileLayoutTest {
+    @Test fun panelOrderKeepsNewDevicesAndIgnoresMissingIds() {
+        val devices = listOf("c", "b", "a", "d")
+        val order = listOf("a", "removed", "b")
+        assertEquals(listOf("a", "b", "c", "d"),
+            com.mijiadirect.coui.core.store.MijiaStore.inPanelOrder(devices, order) { it })
+    }
+
     @Test fun allDevicesOccupiesOneSlot() {
         for (mode in listOf("auto", "compact", "double")) {
             assertEquals(0, PanelTileLayout.rows(0, mode))

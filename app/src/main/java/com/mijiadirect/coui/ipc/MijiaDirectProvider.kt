@@ -363,7 +363,10 @@ class MijiaDirectProvider : ContentProvider() {
         val powerMap = MijiaStore.getKnownPowerStates(ctx)
         val summaries = MijiaStore.getSensorSummaries(ctx)
 
-        val ordered = buildList {
+        // The smart home host still requests favorites first.
+        val ordered = if (callingPackage == "com.android.systemui") {
+            MijiaStore.inPanelOrder(visible, MijiaStore.getQuickGridOrder(ctx)) { it.did }.take(256)
+        } else buildList {
             val byDid = visible.associateBy { it.did }
             favs.forEach { d -> byDid[d]?.let { add(it) } }
             visible.filter { it.did !in favSet && it.isOnline }.forEach { add(it) }
@@ -381,6 +384,7 @@ class MijiaDirectProvider : ContentProvider() {
             putBoolean("unlockOfficialMijia", MijiaStore.isUnlockOfficialMijia(ctx))
             putString("qsMode", MijiaStore.getQsMode(ctx))
             putString("cardStyle", MijiaStore.getCardStyle(ctx))
+            putInt("panelLanguage", ctx.resources.getInteger(com.mijiadirect.coui.R.integer.panel_language))
             putBoolean("frostedBg", MijiaStore.isQsCardFrosted(ctx))
             putBoolean("authorized", auth.isAuthorized)
             putString("devicesJson", arr.toString())
@@ -504,6 +508,7 @@ class MijiaDirectProvider : ContentProvider() {
             putBoolean("online", dev.isOnline)
             putBoolean("powerOn", snapshot.powerOn == true)
             putBoolean("powerKnown", snapshot.powerOn != null)
+            putInt("panelLanguage", ctx.resources.getInteger(com.mijiadirect.coui.R.integer.panel_language))
             putBoolean("hasPowerSwitch", snapshot.hasPowerSwitch)
             putBoolean("isSensorOnly", snapshot.isSensorOnly)
             putBoolean("isCamera", snapshot.isCamera)
@@ -651,6 +656,7 @@ class MijiaDirectProvider : ContentProvider() {
             putBoolean("pluginEnabled", !outcome.tripped && MijiaStore.isMasterEnabled(ctx) && MijiaStore.isSysUiPluginEnabled(ctx))
             putString("qsMode", MijiaStore.getQsMode(ctx))
             putString("cardStyle", MijiaStore.getCardStyle(ctx))
+            putInt("panelLanguage", ctx.resources.getInteger(com.mijiadirect.coui.R.integer.panel_language))
             putBoolean("frostedBg", MijiaStore.isQsCardFrosted(ctx))
             putInt("reloadCountInWindow", outcome.reloadCountInWindow)
             putInt("threshold", outcome.threshold)

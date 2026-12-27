@@ -38,6 +38,7 @@ object SystemUiQsCardHook {
     private var component = WeakReference<Any>(null)
     private var reserved = 0
     private var requested = 0
+    private var tr = com.mijiadirect.coui.xposed.PanelText(0)
     private var mode = "auto"
     private var glassParams: Any? = null
     private val icons = android.util.LruCache<String, Bitmap>(32)
@@ -148,14 +149,16 @@ object SystemUiQsCardHook {
             val bundle = runCatching { HostProviderBridge.callFromSysUiWithTileWake(
                 ctx, ProviderContract.METHOD_GET_FAVORITE_DEVICES, null, null) }.getOrNull()
             // Only a complete provider reply can replace the last unlocked snapshot.
+            val labels = com.mijiadirect.coui.xposed.PanelText(bundle?.getInt("panelLanguage") ?: 0)
             val snapshot = bundle?.takeIf { it.getBoolean("ok") && it.containsKey("pluginEnabled") &&
-                it.containsKey("authorized") }?.getString("devicesJson")?.let { parse(it) }
+                it.containsKey("authorized") }?.getString("devicesJson")?.let { parse(it, labels) }
             mainHandler.post {
                 busy = false
                 if (generation == packageGeneration && bundle != null && snapshot != null) {
                     retry = false
                     val nextMode = bundle.getString("cardStyle").orEmpty()
-                    val changed = mode != nextMode || snapshot != devices
+                    val changed = mode != nextMode || snapshot != devices || tr != labels
+                    tr = labels
                     mode = nextMode
                     enabled = bundle.getBoolean("pluginEnabled") && bundle.getBoolean("authorized")
                     val remove = !enabled && devices.isNotEmpty()
@@ -190,7 +193,7 @@ object SystemUiQsCardHook {
         mainHandler.postDelayed(refresh, 100)
     }
 
-    private fun parse(raw: String?) = runCatching {
+    private fun parse(raw: String?, tr: com.mijiadirect.coui.xposed.PanelText) = runCatching {
         val arr = JSONArray(raw ?: "[]")
         List(arr.length()) { i ->
             val o = arr.getJSONObject(i)
@@ -199,11 +202,11 @@ object SystemUiQsCardHook {
             val on = o.optBoolean("powerOn")
             val sensor = o.optBoolean("sensorOnly")
             val status = when {
-                !online -> "离线"
-                sensor -> o.optString("sensorSummary").ifBlank { "在线" }
-                !known -> "在线"
-                on -> "已开启"
-                else -> "已关闭"
+                !online -> tr("离线")
+                sensor -> o.optString("sensorSummary").ifBlank { tr("在线") }
+                !known -> tr("在线")
+                on -> tr("已开启")
+                else -> tr("已关闭")
             }
             CardDevice(o.getString("did"), o.getString("name"), status, online && (!known || on),
                 online && known && !sensor && !o.optBoolean("isCamera"), o.optString("icon"))
@@ -393,14 +396,14 @@ object SystemUiQsCardHook {
         }.getOrNull()
         if (edge == null) fill.setStroke(2, 0x44ffffff)
         panel.foreground = edge?.let { FadedEdge(it) }
-        panel.contentDescription = "米家直连"
+        panel.contentDescription = tr("米家直连")
     }
 
     private fun cell(ctx: Context, d: CardDevice?, small: Boolean): View {
         val row = LinearLayout(ctx).apply {
             gravity = if (small) Gravity.CENTER else Gravity.CENTER_VERTICAL
             setPadding(dp(ctx, 4), 0, dp(ctx, 4), 0)
-            contentDescription = if (d == null) "全部设备" else d.name + "，" + d.status
+            contentDescription = if (d == null) tr("全部设备") else d.name + "，" + d.status
             setOnClickListener { open(ctx, d?.did) }
             if (d != null) setOnLongClickListener { open(ctx, null); true }
         }
@@ -419,7 +422,7 @@ object SystemUiQsCardHook {
             setColor(if (d?.togglable == true && d.active) 0x6645cd8c else 0x25ffffff)
         }
         if (d?.togglable == true) {
-            icon.contentDescription = "切换" + d.name
+            icon.contentDescription = tr("切换") + d.name
             icon.setOnClickListener { toggle(ctx, d) }
             icon.setOnLongClickListener { open(ctx, d.did); true }
         }
@@ -428,8 +431,8 @@ object SystemUiQsCardHook {
             val texts = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(ctx, 6), 0, 0, 0)
-                addView(label(ctx, d?.let { PanelTileLayout.label(it.name) } ?: "全部设备", 13f))
-                addView(label(ctx, d?.let { PanelTileLayout.reading(it.status) } ?: "打开面板 ↗", 11f).apply {
+                addView(label(ctx, d?.let { PanelTileLayout.label(it.name) } ?: tr("全部设备"), 13f))
+                addView(label(ctx, d?.let { PanelTileLayout.reading(it.status) } ?: tr("打开面板 ↗"), 11f).apply {
                     setTextColor(if (d?.active == true && d.togglable) 0xff97fbc3.toInt() else 0xccffffff.toInt())
                 })
             }
@@ -465,7 +468,7 @@ object SystemUiQsCardHook {
             mainHandler.post {
                 pending.remove(d.did)
                 if (result?.getBoolean("ok") != true && result?.getBoolean("safetyLocked") != true) {
-                    android.widget.Toast.makeText(ctx, "控制失败，请稍后重试", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(ctx, tr("控制失败，请稍后重试"), android.widget.Toast.LENGTH_SHORT).show()
                 }
                 triggerRefresh()
             }

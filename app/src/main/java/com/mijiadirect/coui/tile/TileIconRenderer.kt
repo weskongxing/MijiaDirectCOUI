@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.tile
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,42 +10,41 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Icon
-import com.mijiadirect.coui.R
 import com.mijiadirect.coui.core.model.MijiaDevice
 import com.mijiadirect.coui.core.store.MijiaStore
 import java.util.Collections
 import java.util.Locale
 
 object TileIconRenderer {
-    data class IconCatalogEntry(val key: String, val label: String)
+    data class IconCatalogEntry(val key: String, private val labelId: Int) { val label get() = msg(labelId) }
 
     val ICON_CATALOG: List<IconCatalogEntry> = listOf(
-        IconCatalogEntry("CEILING_LAMP", "吸顶灯 / 主灯"),
-        IconCatalogEntry("DOWNLIGHT", "筒灯 / 射灯 / 轨道灯"),
-        IconCatalogEntry("LIGHT_STRIP", "线性灯 / 灯带 / 氛围灯"),
-        IconCatalogEntry("DESK_LAMP", "台灯 / 床头灯 / 夜灯"),
-        IconCatalogEntry("BATH_HEATER", "浴霸"),
-        IconCatalogEntry("AC", "空调"),
-        IconCatalogEntry("FAN", "风扇 / 循环扇 / 排气扇"),
-        IconCatalogEntry("CURTAIN", "窗帘 / 纱帘 / 晾衣架"),
-        IconCatalogEntry("HEATER", "取暖器 / 电热毯"),
-        IconCatalogEntry("WATER_HEATER", "热水器 / 小厨宝 / 壁挂炉"),
-        IconCatalogEntry("ENV_APPLIANCE", "净化器 / 新风 / 加湿除湿"),
-        IconCatalogEntry("CAMERA", "摄像机 / 猫眼 / 门铃"),
-        IconCatalogEntry("LOCK", "智能门锁"),
-        IconCatalogEntry("TEMP_SENSOR", "温湿度传感器"),
-        IconCatalogEntry("PRESENCE_SENSOR", "人体 / 人在 / 门磁 / 水浸"),
-        IconCatalogEntry("TV_MEDIA", "电视 / 投影仪"),
-        IconCatalogEntry("SPEAKER", "智能音箱"),
-        IconCatalogEntry("VACUUM", "扫地机器人"),
-        IconCatalogEntry("OUTLET_PLUG", "智能插座 / 排插"),
-        IconCatalogEntry("WALL_SWITCH", "墙壁开关"),
-        IconCatalogEntry("SCENE_HOME", "回家场景"),
-        IconCatalogEntry("SCENE_LEAVE", "离家场景"),
-        IconCatalogEntry("SCENE_SLEEP", "睡眠 / 晚安场景"),
-        IconCatalogEntry("SCENE_MOVIE", "观影模式"),
-        IconCatalogEntry("SCENE_LIGHTS_ALL", "全屋灯光场景"),
-        IconCatalogEntry("SCENE_DEFAULT", "闪电手动控制"),
+        IconCatalogEntry("CEILING_LAMP", R.string.ui_ceiling_light),
+        IconCatalogEntry("DOWNLIGHT", R.string.ui_spotlight),
+        IconCatalogEntry("LIGHT_STRIP", R.string.ui_light_strip),
+        IconCatalogEntry("DESK_LAMP", R.string.ui_desk_lamp),
+        IconCatalogEntry("BATH_HEATER", R.string.ui_bathroom_heater),
+        IconCatalogEntry("AC", R.string.ui_air_conditioner),
+        IconCatalogEntry("FAN", R.string.ui_fan),
+        IconCatalogEntry("CURTAIN", R.string.ui_curtains),
+        IconCatalogEntry("HEATER", R.string.ui_heater),
+        IconCatalogEntry("WATER_HEATER", R.string.ui_water_heater),
+        IconCatalogEntry("ENV_APPLIANCE", R.string.ui_air_treatment),
+        IconCatalogEntry("CAMERA", R.string.ui_camera_406),
+        IconCatalogEntry("LOCK", R.string.ui_smart_lock),
+        IconCatalogEntry("TEMP_SENSOR", R.string.ui_climate_sensor),
+        IconCatalogEntry("PRESENCE_SENSOR", R.string.ui_motion_or_contact_sensor),
+        IconCatalogEntry("TV_MEDIA", R.string.ui_tv_or_projector),
+        IconCatalogEntry("SPEAKER", R.string.ui_smart_speaker),
+        IconCatalogEntry("VACUUM", R.string.ui_robot_vacuum),
+        IconCatalogEntry("OUTLET_PLUG", R.string.ui_outlet),
+        IconCatalogEntry("WALL_SWITCH", R.string.ui_wall_switch),
+        IconCatalogEntry("SCENE_HOME", R.string.ui_arrival),
+        IconCatalogEntry("SCENE_LEAVE", R.string.ui_departure),
+        IconCatalogEntry("SCENE_SLEEP", R.string.ui_sleep),
+        IconCatalogEntry("SCENE_MOVIE", R.string.ui_cinema),
+        IconCatalogEntry("SCENE_LIGHTS_ALL", R.string.ui_lights),
+        IconCatalogEntry("SCENE_DEFAULT", R.string.ui_quick_action),
     )
 
     private val lruCache: MutableMap<String, Icon> = Collections.synchronizedMap(

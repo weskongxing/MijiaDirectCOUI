@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.tile
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.app.Activity
 import android.app.PendingIntent
 import android.app.StatusBarManager
@@ -85,7 +87,7 @@ object TileSlotManager {
             refreshListeningWithRetry(context, cn)
             if (requestAddToQs) {
                 val dev = MijiaStore.findDevice(context, did)
-                val label = dev?.name ?: "米家设备 $slot"
+                val label = dev?.name ?: msg(R.string.ui_xiaomi_device, slot)
                 val icon = if (dev != null) {
                     TileIconRenderer.resolveEffectiveDeviceIcon(context, dev, MijiaStore.getDevicePowerState(context, did) == true)
                 } else {
@@ -136,7 +138,7 @@ object TileSlotManager {
 
     fun requestAddPanelTile(context: Context) {
         val cn = ComponentName(context, panelTileClassName())
-        requestAddTile(context, cn, "米家直连", TileIconRenderer.createSafeFallbackIcon(context, false))
+        requestAddTile(context, cn, msg(R.string.ui_mijia_direct), TileIconRenderer.createSafeFallbackIcon(context, false))
     }
 
     fun requestAddTile(context: Context, cn: ComponentName, label: String, icon: Icon) {
@@ -146,9 +148,9 @@ object TileSlotManager {
                 sbm.requestAddTileService(cn, label, icon, context.mainExecutor) { resultCode ->
                     when (resultCode) {
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                            Toast.makeText(context, "已添加「$label」到控制中心", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, msg(R.string.ui_added_to_control_center, label), Toast.LENGTH_SHORT).show()
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                            Toast.makeText(context, "「$label」已在控制中心中", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, msg(R.string.ui_already_added, label), Toast.LENGTH_SHORT).show()
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
                         else -> broadcastSysUiTileAction(context, ProviderContract.ACTION_ADD_QS_TILE, cn.className)
                     }
@@ -252,8 +254,8 @@ object TileSlotManager {
         val tile = service.qsTile ?: return
         val did = getDeviceSlotDid(service, slot)
         if (did.isBlank()) {
-            tile.label = "米家设备 $slot"
-            tile.subtitle = "未绑定"
+            tile.label = msg(R.string.ui_xiaomi_device, slot)
+            tile.subtitle = msg(R.string.ui_unlinked)
             tile.state = Tile.STATE_INACTIVE
             tile.icon = TileIconRenderer.createSafeFallbackIcon(service, false)
             tile.updateTile()
@@ -261,35 +263,35 @@ object TileSlotManager {
         }
         val dev = MijiaStore.findDevice(service, did)
         if (dev == null) {
-            tile.label = "米家设备 $slot"
-            tile.subtitle = "设备已移除"
+            tile.label = msg(R.string.ui_xiaomi_device, slot)
+            tile.subtitle = msg(R.string.ui_device_removed)
             tile.state = Tile.STATE_INACTIVE
             tile.icon = TileIconRenderer.createSafeFallbackIcon(service, false)
             tile.updateTile()
             return
         }
-        val room = dev.roomName.ifBlank { "米家" }
+        val room = dev.roomName.ifBlank { msg(R.string.ui_xiaomi_home) }
         val powerOn = MijiaStore.getDevicePowerState(service, did)?.takeIf { RichTunerBuilder.hasCachedPower(service, dev) }
         val sensorSummary = MijiaStore.getSensorSummaries(service)[did].orEmpty()
         val isSensor = RichTunerBuilder.isSensorOnlyDevice(dev)
         val cat = MijiaStore.getCustomTileIcons(service)["dev:$did"] ?: TileIconRenderer.resolveDeviceCategory(dev)
         val curtainPct = MijiaStore.getCurtainOpenPct(did)
 
-        tile.label = dev.name.ifBlank { "米家设备" }
+        tile.label = dev.name.ifBlank { msg(R.string.ui_xiaomi_device_521) }
         val (subtitle, state) = when {
-            !dev.isOnline -> "$room · 离线" to Tile.STATE_INACTIVE
+            !dev.isOnline -> msg(R.string.ui_offline_522, room) to Tile.STATE_INACTIVE
             isSensor -> {
-                val sub = sensorSummary.ifBlank { "$room · 监测中" }
+                val sub = sensorSummary.ifBlank { msg(R.string.ui_monitoring_523, room) }
                 val st = if (sensorSummary.startsWith("无人")) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
                 sub to st
             }
             cat == "CURTAIN" && curtainPct >= 0 -> when {
-                curtainPct >= 85 -> "$room · 已全开 ($curtainPct%)" to Tile.STATE_ACTIVE
-                curtainPct <= 15 -> "$room · 已闭合 ($curtainPct%)" to Tile.STATE_INACTIVE
-                else -> "$room · 半开 $curtainPct%" to Tile.STATE_ACTIVE
+                curtainPct >= 85 -> msg(R.string.ui_open, room, curtainPct) to Tile.STATE_ACTIVE
+                curtainPct <= 15 -> msg(R.string.ui_closed, room, curtainPct) to Tile.STATE_INACTIVE
+                else -> msg(R.string.ui_partial, room, curtainPct) to Tile.STATE_ACTIVE
             }
-            powerOn == true -> (if (sensorSummary.isNotBlank()) "开 · $sensorSummary" else "$room · 已开启") to Tile.STATE_ACTIVE
-            powerOn == false -> (if (sensorSummary.isNotBlank()) "关 · $sensorSummary" else "$room · 已关闭") to Tile.STATE_INACTIVE
+            powerOn == true -> (if (sensorSummary.isNotBlank()) msg(R.string.ui_on_528, sensorSummary) else msg(R.string.ui_on_529, room)) to Tile.STATE_ACTIVE
+            powerOn == false -> (if (sensorSummary.isNotBlank()) msg(R.string.ui_off_530, sensorSummary) else msg(R.string.ui_off_531, room)) to Tile.STATE_INACTIVE
             else -> sensorSummary.ifBlank { room } to Tile.STATE_INACTIVE
         }
         tile.subtitle = subtitle
@@ -316,7 +318,7 @@ object TileSlotManager {
             return
         }
         if (!dev.isOnline) {
-            Toast.makeText(service, "${dev.name} 当前离线", Toast.LENGTH_SHORT).show()
+            Toast.makeText(service, msg(R.string.ui_is_offline, dev.name), Toast.LENGTH_SHORT).show()
             return
         }
         val nextOn = !(MijiaStore.getDevicePowerState(service, did) ?: false)
@@ -337,7 +339,7 @@ object TileSlotManager {
                 if (res.isSuccess) {
                     val finalOn = res.getOrDefault(nextOn)
                     updateDeviceTileVisual(service, slot)
-                    Toast.makeText(service, "${dev.name} ${if (finalOn) "已开启" else "已关闭"}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(service, "${dev.name} ${if (finalOn) msg(R.string.ui_on_288) else msg(R.string.ui_off_220)}", Toast.LENGTH_SHORT).show()
                 } else {
                     updateDeviceTileVisual(service, slot)
                     launchOverlayFromTileSmooth(service, did)
@@ -363,8 +365,8 @@ object TileSlotManager {
         val tile = service.qsTile ?: return
         val scene = getSceneSlot(service, slot)
         if (scene == null) {
-            tile.label = "手动控制 $slot"
-            tile.subtitle = "未绑定"
+            tile.label = msg(R.string.ui_scene_533, slot)
+            tile.subtitle = msg(R.string.ui_unlinked)
             tile.state = Tile.STATE_INACTIVE
             tile.icon = TileIconRenderer.createSafeFallbackIcon(service, true)
             tile.updateTile()
@@ -374,9 +376,9 @@ object TileSlotManager {
         val recentOk = System.currentTimeMillis() - (sceneLastSuccessTs[slot] ?: 0L) < 2400L
         tile.label = scene.name
         tile.subtitle = when {
-            executing -> "正在执行..."
-            recentOk -> "已执行 ✓"
-            else -> "${scene.homeName.ifBlank { "手动控制" }} · 点击直控"
+            executing -> msg(R.string.ui_running)
+            recentOk -> msg(R.string.ui_done_535)
+            else -> "${scene.homeName.ifBlank { msg(R.string.ui_manual_control) }} · ${msg(R.string.tap_to_run)}"
         }
         tile.state = if (executing || recentOk) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.icon = TileIconRenderer.resolveEffectiveSceneIcon(service, scene.sceneId, scene.name, tile.state == Tile.STATE_ACTIVE)
@@ -398,11 +400,11 @@ object TileSlotManager {
                 if (res.isSuccess) {
                     sceneLastSuccessTs[slot] = System.currentTimeMillis()
                     updateSceneTileVisual(service, slot)
-                    Toast.makeText(service, "⚡ 已执行「${scene.name}」", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(service, msg(R.string.ui_ran_537, scene.name), Toast.LENGTH_SHORT).show()
                     mainHandler.postDelayed({ updateSceneTileVisual(service, slot) }, 2450L)
                 } else {
                     updateSceneTileVisual(service, slot)
-                    Toast.makeText(service, "执行「${scene.name}」失败：${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(service, msg(R.string.ui_failed_to_run, scene.name, res.exceptionOrNull()?.message), Toast.LENGTH_SHORT).show()
                 }
             }
         }

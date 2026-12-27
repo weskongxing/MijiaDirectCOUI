@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.devices
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -147,13 +149,13 @@ fun DevicesPage(
     val pageListState = rememberLazyListState()
 
     val rooms = remember(devices) {
-        devices.map { it.roomName.ifBlank { "默认房间" } }.distinct()
+        devices.map { it.roomName.ifBlank { msg(R.string.ui_default_room) } }.distinct()
     }
     val filteredDevices = remember(devices, selectedRoom, favDids) {
         when (selectedRoom) {
             "ALL" -> devices
             "FAV" -> devices.filter { it.did in favDids }
-            else -> devices.filter { it.roomName.ifBlank { "默认房间" } == selectedRoom }
+            else -> devices.filter { it.roomName.ifBlank { msg(R.string.ui_default_room) } == selectedRoom }
         }
     }
     val searchResults = remember(devices, query) {
@@ -182,8 +184,8 @@ fun DevicesPage(
             syncing = false
             rev++
             val msg = res.fold(
-                onSuccess = { "同步成功：${it.homeCount} 家庭，${it.deviceCount} 设备（${it.onlineCount} 在线）" },
-                onFailure = { "同步失败：${it.message}" },
+                onSuccess = { msg(R.string.ui_synced_homes_devices_online, it.homeCount, it.deviceCount, it.onlineCount) },
+                onFailure = { msg(R.string.ui_sync_failed_193, it.message) },
             )
             snackbarHostState.showSnackbar(msg)
         }
@@ -191,13 +193,13 @@ fun DevicesPage(
 
     val onlineCount = devices.count { it.isOnline }
     val subtitle = if (auth.isAuthorized && devices.isNotEmpty()) {
-        "在线 $onlineCount / 共 ${devices.size} 台"
+        msg(R.string.ui_online_194, onlineCount, devices.size)
     } else {
         ""
     }
 
     CouiPageScaffold(
-        title = "米家直连",
+        title = msg(R.string.ui_mijia_direct),
         modifier = modifier,
         subtitle = subtitle,
         topBarStyle = CouiTopBarStyle.SettingsHome,
@@ -212,7 +214,7 @@ fun DevicesPage(
                     if (syncing) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp))
                     } else {
-                        Icon(COUIIcons.Refresh, contentDescription = "同步设备", tint = COUITheme.colorScheme.labelPrimary)
+                        Icon(COUIIcons.Refresh, contentDescription = msg(R.string.ui_sync_devices), tint = COUITheme.colorScheme.labelPrimary)
                     }
                 }
             }
@@ -226,8 +228,8 @@ fun DevicesPage(
                     searching = it
                     if (!it) query = ""
                 },
-                cancelText = "取消",
-                label = "搜索设备、房间或型号",
+                cancelText = msg(R.string.ui_cancel),
+                label = msg(R.string.ui_search_devices_rooms_or_models),
             )
         },
     ) { pageScope ->
@@ -245,16 +247,16 @@ fun DevicesPage(
                             CardListGroup {
                                 item {
                                     BasicComponent(
-                                        title = if (xposedStatus.bound) "模块已激活" else "模块未激活",
+                                        title = if (xposedStatus.bound) msg(R.string.ui_module_active) else msg(R.string.ui_module_inactive),
                                         summary = if (xposedStatus.bound) {
-                                            "已生效 ${xposedStatus.scope.size} 个应用"
+                                            msg(R.string.ui_active_in_apps, xposedStatus.scope.size)
                                         } else {
-                                            "请在 LSPosed 中启用模块并勾选作用域"
+                                            msg(R.string.ui_enable_the_module_and_select_scopes_in_lsposed)
                                         },
                                         endActions = {
                                             if (xposedStatus.bound && missingScope.isNotEmpty()) {
                                                 TextButton(
-                                                    text = "一键授权",
+                                                    text = msg(R.string.ui_grant_access),
                                                     colors = ButtonDefaults.textButtonColorsPrimary(),
                                                     onClick = {
                                                         MijiaDirectApp.xposedService?.requestScope(
@@ -262,10 +264,10 @@ fun DevicesPage(
                                                             object : XposedService.OnScopeEventListener {
                                                                 override fun onScopeRequestApproved(approved: List<String>) {
                                                                     MijiaDirectApp.refreshXposedStatus()
-                                                                    scope.launch { snackbarHostState.showSnackbar("已授权作用域：${approved.joinToString()}") }
+                                                                    scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_approved_scopes, approved.joinToString())) }
                                                                 }
                                                                 override fun onScopeRequestFailed(message: String) {
-                                                                    scope.launch { snackbarHostState.showSnackbar("授权请求失败：$message") }
+                                                                    scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_access_failed, message)) }
                                                                 }
                                                             },
                                                         )
@@ -282,20 +284,20 @@ fun DevicesPage(
 
                     // 2. Xiaomi Account & Connection Options Card
                     item(key = "account_card") {
-                        PreferenceCategory(title = "小米账号")
+                        PreferenceCategory(title = msg(R.string.ui_xiaomi_account))
                         Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                             CardListGroup {
                                 item {
                                     ArrowPreference(
                                         title = if (auth.isAuthorized) {
-                                            auth.nickname.ifBlank { "已登录" }
+                                            auth.nickname.ifBlank { msg(R.string.ui_signed_in) }
                                         } else {
-                                            "登录小米账号"
+                                            msg(R.string.ui_sign_in_to_xiaomi)
                                         },
                                         summary = if (auth.isAuthorized) {
-                                            "节点 ${auth.cloudServer.uppercase()} · ${homes.size} 个家庭"
+                                            msg(R.string.ui_region_homes, auth.cloudServer.uppercase(), homes.size)
                                         } else {
-                                            auth.lastError.ifBlank { "登录后同步米家家庭与设备" }
+                                            auth.lastError.ifBlank { msg(R.string.ui_sign_in_to_sync_homes_and_devices) }
                                         },
                                         onClick = {
                                             if (auth.isAuthorized) showLogout = true else showLoginChoice = true
@@ -305,7 +307,7 @@ fun DevicesPage(
                                 item {
                                     val regionIdx = MijiaOAuthClient.SUPPORTED_REGIONS.indexOf(auth.cloudServer).coerceAtLeast(0)
                                     OverlayDropdownPreference(
-                                        title = "服务器节点",
+                                        title = msg(R.string.ui_server_region),
                                         items = MijiaOAuthClient.SUPPORTED_REGIONS.map { it.uppercase() },
                                         selectedIndex = regionIdx,
                                         onSelectedIndexChange = { idx ->
@@ -316,9 +318,9 @@ fun DevicesPage(
                                 }
                                 if (homes.size > 1) {
                                     item {
-                                        val desc = if (selectedHomeIds.isEmpty()) "全部家庭 (${homes.size})" else "已选 ${selectedHomeIds.size}/${homes.size} 个家庭"
+                                        val desc = if (selectedHomeIds.isEmpty()) msg(R.string.ui_all_homes, homes.size) else msg(R.string.ui_selected_homes, selectedHomeIds.size, homes.size)
                                         ArrowPreference(
-                                            title = "显示的家庭",
+                                            title = msg(R.string.ui_visible_homes),
                                             summary = desc,
                                             onClick = { showHomeFilterDialog = true },
                                         )
@@ -326,8 +328,8 @@ fun DevicesPage(
                                 }
                                 item {
                                     OverlayDropdownPreference(
-                                        title = "多键开关显示",
-                                        items = listOf("拆分独立分路", "仅合并主卡", "同时显示"),
+                                        title = msg(R.string.ui_multi_button_switches),
+                                        items = listOf(msg(R.string.ui_separate_channels), msg(R.string.ui_combined_only), msg(R.string.ui_both)),
                                         selectedIndex = multiGangMode,
                                         onSelectedIndexChange = { mode ->
                                             MijiaStore.setMultiGangMode(context, mode)
@@ -337,11 +339,11 @@ fun DevicesPage(
                                 }
                                 item {
                                     ArrowPreference(
-                                        title = "局域网直控",
+                                        title = msg(R.string.ui_lan_control),
                                         summary = if (MijiaStore.isLanMiotEnabled(context)) {
-                                            "已开启（${lanDir.size} 台可用）"
+                                            msg(R.string.ui_enabled_available, lanDir.size)
                                         } else {
-                                            "已关闭"
+                                            msg(R.string.ui_off_220)
                                         },
                                         onClick = { showLanDialog = true },
                                     )
@@ -353,7 +355,7 @@ fun DevicesPage(
                     // 3. Room Filter Chips + Device List
                     if (devices.isNotEmpty()) {
                         item(key = "room_strip") {
-                            PreferenceCategory(title = "智能设备 (${filteredDevices.size})")
+                            PreferenceCategory(title = msg(R.string.ui_smart_devices, filteredDevices.size))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -362,9 +364,9 @@ fun DevicesPage(
                                     .padding(bottom = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Chip(label = "全部", selected = selectedRoom == "ALL", onClick = { selectedRoom = "ALL" })
+                                Chip(label = msg(R.string.ui_all), selected = selectedRoom == "ALL", onClick = { selectedRoom = "ALL" })
                                 if (favDids.isNotEmpty()) {
-                                    Chip(label = "常用 (${favDids.size})", selected = selectedRoom == "FAV", onClick = { selectedRoom = "FAV" })
+                                    Chip(label = msg(R.string.ui_favorites, favDids.size), selected = selectedRoom == "FAV", onClick = { selectedRoom = "FAV" })
                                 }
                                 rooms.forEach { room ->
                                     Chip(label = room, selected = selectedRoom == room, onClick = { selectedRoom = room })
@@ -394,7 +396,7 @@ fun DevicesPage(
                                                             withContext(Dispatchers.Main) {
                                                                 rev++
                                                                 if (r.isFailure) {
-                                                                    snackbarHostState.showSnackbar("控制失败：${r.exceptionOrNull()?.message}")
+                                                                    snackbarHostState.showSnackbar(msg(R.string.ui_control_failed, r.exceptionOrNull()?.message))
                                                                 }
                                                             }
                                                         }
@@ -410,8 +412,8 @@ fun DevicesPage(
                     } else {
                         item(key = "empty_devices") {
                             EmptyState(
-                                title = if (auth.isAuthorized) "暂无设备" else "未登录小米账号",
-                                subtitle = if (auth.isAuthorized) "点击右上角刷新同步设备" else "点击上方按钮登录",
+                                title = if (auth.isAuthorized) msg(R.string.ui_no_devices) else msg(R.string.ui_not_signed_in),
+                                subtitle = if (auth.isAuthorized) msg(R.string.ui_tap_refresh_to_sync) else msg(R.string.ui_tap_above_to_sign_in),
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                             )
                         }
@@ -429,8 +431,8 @@ fun DevicesPage(
                     if (searchResults.isEmpty()) {
                         item {
                             EmptyState(
-                                title = if (query.isBlank()) "搜索设备" else "未找到匹配设备",
-                                subtitle = "支持设备名、房间或型号",
+                                title = if (query.isBlank()) msg(R.string.ui_search_devices) else msg(R.string.ui_no_matches),
+                                subtitle = msg(R.string.ui_search_by_device_room_or_model),
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
                             )
                         }
@@ -457,7 +459,7 @@ fun DevicesPage(
                                                             withContext(Dispatchers.Main) {
                                                                 rev++
                                                                 if (r.isFailure) {
-                                                                    snackbarHostState.showSnackbar("控制失败：${r.exceptionOrNull()?.message}")
+                                                                    snackbarHostState.showSnackbar(msg(R.string.ui_control_failed, r.exceptionOrNull()?.message))
                                                                 }
                                                             }
                                                         }
@@ -480,19 +482,19 @@ fun DevicesPage(
             // --- Overlays (all inside Scaffold so COUI 17 material blur works automatically!) ---
             PromptDialog(
                 show = showLoginChoice,
-                title = "登录小米账号",
-                summary = "选择登录方式",
+                title = msg(R.string.ui_sign_in_to_xiaomi),
+                summary = msg(R.string.ui_sign_in_method),
                 renderInRootScaffold = true,
                 onDismissRequest = { showLoginChoice = false },
             ) {
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("浏览器登录") {
+                    negative = DialogButtonBarAction(msg(R.string.ui_browser)) {
                         showLoginChoice = false
                         val url = MijiaOAuthClient.buildAuthorizeUrl(context)
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         showPasteCodeDialog = true
                     },
-                    positive = DialogButtonBarAction("应用内登录", recommended = true) {
+                    positive = DialogButtonBarAction(msg(R.string.ui_in_app), recommended = true) {
                         showLoginChoice = false
                         showWebViewLogin = true
                     },
@@ -501,20 +503,20 @@ fun DevicesPage(
 
             PanelDialog(
                 show = showPasteCodeDialog,
-                title = "粘贴回调链接",
-                summary = "在浏览器登录后复制跳转地址并粘贴到下方",
+                title = msg(R.string.ui_paste_callback_link),
+                summary = msg(R.string.ui_sign_in_through_a_browser_and_paste_the_redirect_u),
                 renderInRootScaffold = true,
                 onDismissRequest = { showPasteCodeDialog = false },
             ) {
                 TextField(
                     value = pasteCodeInput,
                     onValueChange = { pasteCodeInput = it },
-                    label = "回调 URL 或 code",
+                    label = msg(R.string.ui_callback_url_or_code),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
                 )
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { showPasteCodeDialog = false },
-                    positive = DialogButtonBarAction("完成授权", recommended = true) {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { showPasteCodeDialog = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_authorize), recommended = true) {
                         val raw = pasteCodeInput
                         showPasteCodeDialog = false
                         pasteCodeInput = ""
@@ -524,7 +526,7 @@ fun DevicesPage(
                             if (r.isSuccess) {
                                 triggerCloudSync()
                             } else {
-                                snackbarHostState.showSnackbar("授权失败：${r.exceptionOrNull()?.message}")
+                                snackbarHostState.showSnackbar(msg(R.string.ui_authorization_failed, r.exceptionOrNull()?.message))
                             }
                         }
                     },
@@ -533,7 +535,7 @@ fun DevicesPage(
 
             OverlayBottomSheet(
                 show = showWebViewLogin,
-                title = "小米账号登录",
+                title = msg(R.string.ui_xiaomi_sign_in),
                 showInMaxHeight = false,
                 draggable = false,
                 enableNestedScroll = false,
@@ -549,7 +551,7 @@ fun DevicesPage(
                             if (r.isSuccess) {
                                 triggerCloudSync()
                             } else {
-                                snackbarHostState.showSnackbar("授权失败：${r.exceptionOrNull()?.message}")
+                                snackbarHostState.showSnackbar(msg(R.string.ui_authorization_failed, r.exceptionOrNull()?.message))
                             }
                         }
                     },
@@ -563,13 +565,13 @@ fun DevicesPage(
             }
 
             PromptDialog(
-                show = showLogout, title = "退出小米账号？",
-                summary = "退出后，设备空间和小布将无法读取或控制米家设备。",
+                show = showLogout, title = msg(R.string.ui_sign_out_of_xiaomi),
+                summary = msg(R.string.ui_device_space_and_breeno_will_lose_access_to_your_d),
                 renderInRootScaffold = true, onDismissRequest = { showLogout = false },
             ) {
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { showLogout = false },
-                    positive = DialogButtonBarAction("退出") {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { showLogout = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_sign_out)) {
                         MijiaStore.clearAuth(context)
                         showLogout = false
                         rev++
@@ -579,8 +581,8 @@ fun DevicesPage(
 
             PanelDialog(
                 show = showHomeFilterDialog,
-                title = "显示的家庭",
-                summary = "选择要在设备列表和悬浮面板中显示的家庭",
+                title = msg(R.string.ui_visible_homes),
+                summary = msg(R.string.ui_choose_homes_for_the_device_list_and_panel),
                 renderInRootScaffold = true,
                 onDismissRequest = { showHomeFilterDialog = false },
             ) {
@@ -593,23 +595,23 @@ fun DevicesPage(
                 Column(Modifier.fillMaxWidth().heightIn(max = 320.dp)
                     .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                     CheckboxPreference(
-                        title = "全部家庭", checked = draft == ids,
+                        title = msg(R.string.ui_all_homes_245), checked = draft == ids,
                         onCheckedChange = { draft = if (it) ids else emptySet() },
                     )
                     homes.forEach { h ->
                         CheckboxPreference(
                             title = h.name,
-                            summary = (if (h.isShared) "共享家庭 · " else "") +
-                                "${h.rooms.size} 个房间 · ${counts[h.id] ?: 0} 台设备",
+                            summary = (if (h.isShared) msg(R.string.ui_shared) else "") +
+                                msg(R.string.ui_rooms_devices, h.rooms.size, counts[h.id] ?: 0),
                             checked = h.id in draft,
                             onCheckedChange = { draft = if (it) draft + h.id else draft - h.id },
                         )
                     }
-                    if (draft.isEmpty()) Text(text = "请至少选择一个家庭", modifier = Modifier.padding(start = 16.dp))
+                    if (draft.isEmpty()) Text(text = msg(R.string.ui_select_at_least_one_home), modifier = Modifier.padding(start = 16.dp))
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { showHomeFilterDialog = false },
-                    positive = DialogButtonBarAction("确定", recommended = true, enabled = draft.isNotEmpty()) {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { showHomeFilterDialog = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_ok), recommended = true, enabled = draft.isNotEmpty()) {
                         if (draft.isNotEmpty()) {
                             MijiaStore.setSelectedHomeIds(context, if (draft == ids) emptySet() else draft)
                             selectedRoom = "ALL"
@@ -622,8 +624,8 @@ fun DevicesPage(
 
             PanelDialog(
                 show = showLanDialog,
-                title = "局域网直控",
-                summary = "同一局域网下优先本地直连，失败自动切回云端。",
+                title = msg(R.string.ui_lan_control),
+                summary = msg(R.string.ui_prefer_lan_and_fall_back_to_cloud_if_needed),
                 renderInRootScaffold = true,
                 onDismissRequest = { showLanDialog = false },
             ) {
@@ -632,8 +634,8 @@ fun DevicesPage(
                     CardListGroup {
                         item {
                             SwitchPreference(
-                                title = "启用局域网直控",
-                                summary = "当前可用 ${lanDir.size} 台设备",
+                                title = msg(R.string.ui_enable_lan_control),
+                                summary = msg(R.string.ui_devices_available, lanDir.size),
                                 checked = lanEnabled,
                                 onCheckedChange = {
                                     lanEnabled = it
@@ -645,12 +647,12 @@ fun DevicesPage(
                     }
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("清除冷却并刷新") {
+                    negative = DialogButtonBarAction(msg(R.string.ui_reset_cooldown_and_refresh)) {
                         LanMiotClient.clearCooldowns()
                         showLanDialog = false
                         triggerCloudSync()
                     },
-                    positive = DialogButtonBarAction("完成", recommended = true) { showLanDialog = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_done), recommended = true) { showLanDialog = false },
                 )
             }
 
@@ -677,18 +679,18 @@ fun DevicesPage(
 
             PromptDialog(
                 show = safetyConfirmTarget != null,
-                title = "安全锁确认",
+                title = msg(R.string.ui_safety_lock),
                 summary = safetyConfirmTarget?.let { (d, target) ->
-                    val act = if (target == true) "开启" else "关闭"
-                    "确认${act}「${d.name}」？"
+                    val act = if (target == true) msg(R.string.ui_turn_on) else msg(R.string.ui_turn_off)
+                    msg(R.string.ui_confirm_action, act, d.name)
                 },
                 renderInRootScaffold = true,
                 onDismissRequest = { safetyConfirmTarget = null },
             ) {
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { safetyConfirmTarget = null },
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { safetyConfirmTarget = null },
                     positive = null,
-                    neutral = DialogButtonBarAction("确认执行") {
+                    neutral = DialogButtonBarAction(msg(R.string.ui_confirm)) {
                         val (d, target) = safetyConfirmTarget ?: return@DialogButtonBarAction
                         safetyConfirmTarget = null
                         scope.launch(Dispatchers.IO) {
@@ -721,7 +723,7 @@ private fun DeviceListRow(
             IconButton(onClick = onToggleFav) {
                 Icon(
                     imageVector = if (isFav) COUIIcons.FavoritesFill else COUIIcons.Favorites,
-                    contentDescription = "收藏",
+                    contentDescription = msg(R.string.ui_favorite),
                     tint = if (isFav) COUITheme.colorScheme.primary else COUITheme.colorScheme.labelTertiary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -779,7 +781,7 @@ private fun OAuthWebViewSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
-                text = "刷新重试",
+                text = msg(R.string.ui_retry),
                 onClick = {
                     errorMsg = null
                     captured = false
@@ -787,7 +789,7 @@ private fun OAuthWebViewSheet(
                 },
             )
             TextButton(
-                text = "清除缓存",
+                text = msg(R.string.ui_clear_cache),
                 onClick = {
                     errorMsg = null
                     captured = false
@@ -798,12 +800,12 @@ private fun OAuthWebViewSheet(
                 },
             )
             TextButton(
-                text = "改用浏览器",
+                text = msg(R.string.ui_use_browser),
                 onClick = onSwitchToBrowser,
             )
             if (progress in 1..99) {
                 Text(
-                    text = "加载中 $progress%",
+                    text = msg(R.string.ui_loading, progress),
                     style = styles.bodyS,
                     color = colors.labelSecondary,
                 )
@@ -812,7 +814,7 @@ private fun OAuthWebViewSheet(
 
         errorMsg?.let { err ->
             Text(
-                text = "加载提示：$err",
+                text = msg(R.string.ui_loading_264, err),
                 style = styles.bodyS,
                 color = colors.error,
                 modifier = Modifier.padding(bottom = 6.dp),
@@ -886,13 +888,13 @@ private fun OAuthWebViewSheet(
                                 if (request?.isForMainFrame == true) {
                                     val failedUrl = request.url?.toString().orEmpty()
                                     if (!failedUrl.startsWith(MijiaOAuthClient.REDIRECT_URI, ignoreCase = true)) {
-                                        errorMsg = "${error?.description ?: "网络异常"} (${error?.errorCode})"
+                                        errorMsg = "${error?.description ?: msg(R.string.ui_network_error)} (${error?.errorCode})"
                                     }
                                 }
                             }
 
                             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
-                                errorMsg = "SSL 证书校验失败"
+                                errorMsg = msg(R.string.ui_ssl_verification_failed)
                                 handler?.cancel()
                             }
                         }

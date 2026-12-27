@@ -901,8 +901,9 @@ object MyDevicesHook {
         container.removeAllViews()
         val palette = CouiSheetPalette.of(isDark)
 
+        val tr = com.mijiadirect.coui.xposed.PanelText(b.getInt("panelLanguage"))
         val name = b.getString("name").orEmpty()
-        val room = b.getString("roomName").orEmpty().ifBlank { "米家" }
+        val room = b.getString("roomName").orEmpty().ifBlank { tr("米家") }
         val model = b.getString("model").orEmpty()
         val online = b.getBoolean("online", true)
         var currentPowerOn = b.getBoolean("powerOn", false)
@@ -927,7 +928,7 @@ object MyDevicesHook {
         // Extract battery % for native ColorOS 17 inline battery badge if present
         val batteryItem = telemetry.firstOrNull {
             val n = it.optString("name")
-            n.contains("电量") || n.contains("电池")
+            n.contains(tr("电量")) || n.contains("电池")
         }
         val batteryPct = batteryItem?.optString("value")?.replace("%", "")?.trim()?.toIntOrNull()
 
@@ -935,10 +936,10 @@ object MyDevicesHook {
         val inverted = b.getBoolean("polarityInverted", false)
         val canInvert = online && hasPowerSwitch && !hidden.has("sys:polarity")
         val items = arrayOf(
-            "刷新设备状态",
-            if (inverted) "恢复默认开关方向" else "反转开关方向",
-            "在悬浮面板中打开",
-            "复制型号与设备 ID",
+            tr("刷新设备状态"),
+            if (inverted) tr("恢复默认开关方向") else tr("反转开关方向"),
+            tr("在悬浮面板中打开"),
+            tr("复制型号与设备 ID"),
         )
         fun visibility(key: String?, label: String) {
             dialog.changeVisibility?.invoke(key, label)
@@ -947,7 +948,7 @@ object MyDevicesHook {
         val labels = items.filterIndexed { index, _ ->
             (canInvert || index != 1) && (dialog.host != null || index != 2)
         }.toMutableList()
-        if (dialog.changeVisibility != null && hidden.length() > 0) labels.add("恢复已隐藏的开关")
+        if (dialog.changeVisibility != null && hidden.length() > 0) labels.add(tr("恢复已隐藏的开关"))
         val choose: (Int) -> Unit = { which ->
             when (items.indexOf(labels[which])) {
                 -1 -> visibility(null, "")
@@ -968,7 +969,7 @@ object MyDevicesHook {
                 3 -> {
                     val cm = act.getSystemService(ClipboardManager::class.java)
                     cm?.setPrimaryClip(ClipData.newPlainText("MijiaDevice", "$name | model=$model | did=$did"))
-                    Toast.makeText(act, "已复制设备信息", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(act, tr("已复制设备信息"), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -988,7 +989,7 @@ object MyDevicesHook {
                         setColor(palette.pillBg)
                     }
                 }).apply {
-                    text = "关闭"
+                    text = tr("关闭")
                     setTextColor(palette.textPrimary)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     paint.isFakeBoldText = true
@@ -1005,7 +1006,7 @@ object MyDevicesHook {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                 })
                 val overflowBtn = CouiOverflowDotsView(act, palette).apply {
-                    contentDescription = "更多选项"
+                    contentDescription = tr("更多选项")
                     layoutParams = LinearLayout.LayoutParams(dp(act, 40), dp(act, 40))
                     isClickable = true
                     setOnClickListener {
@@ -1058,16 +1059,16 @@ object MyDevicesHook {
         }
         fun buildMetaText(powerOnNow: Boolean): String {
             val state = when {
-                !online -> "设备离线"
-                isSensorOnly -> sensorSummary.ifBlank { "在线监测" }
-                !hasPowerSwitch && subChannels.isEmpty() -> sensorSummary.ifBlank { "在线就绪" }
+                !online -> tr("设备离线")
+                isSensorOnly -> sensorSummary.ifBlank { tr("在线监测") }
+                !hasPowerSwitch && subChannels.isEmpty() -> sensorSummary.ifBlank { tr("在线就绪") }
                 subChannels.isNotEmpty() -> {
                     val onCnt = subChannels.count { it.optBoolean("powerOn", false) }
-                    "已开 $onCnt/${subChannels.size} 路"
+                    "${tr("已开启")} $onCnt/${subChannels.size}"
                 }
-                !powerKnown -> "电源未同步"
-                powerOnNow -> if (sensorSummary.isNotBlank()) "已开启  |  $sensorSummary" else "已开启"
-                else -> if (sensorSummary.isNotBlank()) "已关闭  |  $sensorSummary" else "已关闭"
+                !powerKnown -> tr("电源未同步")
+                powerOnNow -> if (sensorSummary.isNotBlank()) tr("已开启") + "  |  $sensorSummary" else tr("已开启")
+                else -> if (sensorSummary.isNotBlank()) tr("已关闭") + "  |  $sensorSummary" else tr("已关闭")
             }
             return "$room  |  $state"
         }
@@ -1147,7 +1148,7 @@ object MyDevicesHook {
             val result = HostProviderBridge.callProvider(act.applicationContext, method, target, values)
             if (result?.getBoolean("ok") != true) mainHandler.post {
                 if (dialog.isShowing && container.tag === panelSession) {
-                    Toast.makeText(act, result?.getString("message") ?: "设置失败，正在刷新", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(act, result?.getString("message") ?: tr("设置失败，正在刷新"), Toast.LENGTH_SHORT).show()
                     // The switch poll below reconciles all rows without discarding scroll position.
                     if (values.getString("propType") != "bool") {
                         loadAndRenderTuner(act, cl, dialog, container, null, did, isDark)
@@ -1226,7 +1227,7 @@ object MyDevicesHook {
                 palette,
                 circleSizeDp,
                 HeroGlyph.POWER,
-                if (!powerKnown) "刷新" else if (currentPowerOn) "已开启" else "电源",
+                if (!powerKnown) tr("刷新") else if (currentPowerOn) tr("已开启") else tr("电源"),
                 currentPowerOn,
             ) {}
             powerCircle.setOnClickListener {
@@ -1246,7 +1247,7 @@ object MyDevicesHook {
                         if (!dialog.isShowing || result?.getBoolean("ok") != true) return@post
                         currentPowerOn = result.getBoolean("newOn", requested)
                         powerCircle.active = currentPowerOn
-                        (powerCol.getChildAt(1) as? TextView)?.text = if (currentPowerOn) "已开启" else "电源"
+                        (powerCol.getChildAt(1) as? TextView)?.text = if (currentPowerOn) tr("已开启") else tr("电源")
                         metaTv.text = buildMetaText(currentPowerOn)
                         (metaRow.tag as? View)?.let { dot ->
                             (dot.background as? GradientDrawable)?.setColor(if (currentPowerOn) palette.activeGreen else palette.textSecondary)
@@ -1276,8 +1277,8 @@ object MyDevicesHook {
                 for (idx in 0 until heroEnumOpts.length()) {
                     val opt = heroEnumOpts.optJSONObject(idx) ?: continue
                     val valInt = opt.optInt("value", idx)
-                    val label = opt.optString("description").ifBlank { valInt.toString() }
-                    val glyph = resolveHeroGlyph(label, propType)
+                    val label = tr(opt.optString("description")).ifBlank { valInt.toString() }
+                    val glyph = resolveHeroGlyph(opt.optString("description"), propType)
                     val (col, cv) = makeCouiHeroCircleColumn(
                         act,
                         palette,
@@ -1307,12 +1308,12 @@ object MyDevicesHook {
                 }
             }
             if (isCamera && online) {
-                val (camCol, _) = makeCouiHeroCircleColumn(act, palette, 56, HeroGlyph.CAMERA, "悬浮实况", online) {
+                val (camCol, _) = makeCouiHeroCircleColumn(act, palette, 56, HeroGlyph.CAMERA, tr("悬浮实况"), online) {
                     dialog.openPanel(act, did)
                 }
                 heroRow.addView(camCol)
             }
-            val (refCol, _) = makeCouiHeroCircleColumn(act, palette, 56, HeroGlyph.REFRESH, "刷新状态", false) {
+            val (refCol, _) = makeCouiHeroCircleColumn(act, palette, 56, HeroGlyph.REFRESH, tr("刷新状态"), false) {
                 loadAndRenderTuner(act, cl, dialog, container, null, did, isDark, syncDevices = true)
             }
             heroRow.addView(refCol)
@@ -1323,13 +1324,13 @@ object MyDevicesHook {
         if (!online) {
             val offCard = makeCouiCard(act, palette.cardBg)
             offCard.addView(TextView(act).apply {
-                text = "设备当前离线"
+                text = tr("设备当前离线")
                 setTextColor(palette.textPrimary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 paint.isFakeBoldText = true
             })
             offCard.addView(TextView(act).apply {
-                text = "请检查设备供电或 Wi-Fi 连接状态，恢复在线后可点击上方刷新。"
+                text = tr("请检查设备供电或 Wi-Fi 连接状态，恢复在线后可点击上方刷新。")
                 setTextColor(palette.textSecondary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setPadding(0, dp(act, 4), 0, 0)
@@ -1370,7 +1371,7 @@ object MyDevicesHook {
                             gravity = Gravity.CENTER
                         })
                         cell.addView(TextView(act).apply {
-                            text = item.optString("name")
+                            text = tr(item.optString("name"))
                             setTextColor(palette.textSecondary)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                             gravity = Gravity.CENTER
@@ -1393,13 +1394,13 @@ object MyDevicesHook {
 
         // 5. 24-Hour Temperature & Humidity Curves (matching Mi Home Thermometer UI!)
         if (hasHistorySupport && online) {
-            body.addView(makeCouiSectionHeader(act, "近 24 小时变化", palette))
+            body.addView(makeCouiSectionHeader(act, tr("近 24 小时变化"), palette))
             val chartCard = makeCouiCard(act, palette.cardBg)
             val cachedSeries = SensorTrendChartView.parseSeriesFromJson(b.getString("historyJson"))
-            val tempChart = SensorTrendChartView(act, palette, "温度", "°C", isIntMetric = false).apply {
+            val tempChart = SensorTrendChartView(act, palette, tr("温度"), "°C", isIntMetric = false, tr = tr).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
-            val humChart = SensorTrendChartView(act, palette, "湿度", "%", isIntMetric = true).apply {
+            val humChart = SensorTrendChartView(act, palette, tr("湿度"), "%", isIntMetric = true, tr = tr).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = dp(act, 14)
                 }
@@ -1439,11 +1440,11 @@ object MyDevicesHook {
 
         // 6. Multi-Gang Sub-Channels
         if (subChannels.isNotEmpty() && online) {
-            body.addView(makeCouiSectionHeader(act, "分路开关", palette))
+            body.addView(makeCouiSectionHeader(act, tr("分路开关"), palette))
             val subCard = makeCouiCard(act, palette.cardBg).apply { setPadding(paddingLeft, 0, paddingRight, 0) }
             val available = subChannels.filter { it.optBoolean("online") }
             if (available.size > 1 && !hidden.has("sub:__master__")) {
-                val master = makeCouiSwitchRow(act, palette, "一键总控（全开 / 全关）",
+                val master = makeCouiSwitchRow(act, palette, tr("一键总控（全开 / 全关）"),
                     available.any { it.optBoolean("powerOn") }) { checked ->
                     // Use the same provider checks as individual channels, including safety lock.
                     subCard.isEnabled = false
@@ -1458,7 +1459,7 @@ object MyDevicesHook {
                                 })
                             if (result?.getBoolean("ok") != true) {
                                 mainHandler.post {
-                                    Toast.makeText(act, result?.getString("message") ?: "分路控制未完成", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(act, result?.getString("message") ?: tr("分路控制未完成"), Toast.LENGTH_SHORT).show()
                                 }
                                 break
                             }
@@ -1497,7 +1498,7 @@ object MyDevicesHook {
                         alpha = 0.5f
                         isEnabled = false
                         getChildAt(1).isEnabled = false
-                        (getChildAt(0) as? TextView)?.text = sub.optString("name") + " · 离线"
+                        (getChildAt(0) as? TextView)?.text = sub.optString("name") + " · " + tr("离线")
                     }
                 })
             }
@@ -1516,7 +1517,7 @@ object MyDevicesHook {
                 val isFloat = sl.optBoolean("isFloat", false)
                 val propType = sl.optString("propType")
                 val unit = sl.optString("unit")
-                val slName = sl.optString("name")
+                val slName = tr(sl.optString("name"))
                 val card = makeCouiCard(act, palette.cardBg)
 
                 val valRow = LinearLayout(act).apply {
@@ -1532,7 +1533,7 @@ object MyDevicesHook {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 val valTv = TextView(act).apply {
-                    text = if (sl.optBoolean("known", true)) formatSliderDisplayValue(cur, isFloat, propType, unit) else "未同步"
+                    text = if (sl.optBoolean("known", true)) formatSliderDisplayValue(cur, isFloat, propType, unit) else tr("未同步")
                     setTextColor(palette.activeGreen)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                     paint.isFakeBoldText = true
@@ -1604,7 +1605,7 @@ object MyDevicesHook {
                 var currentVal = if (ev.has("currentValue") && !ev.isNull("currentValue")) ev.optInt("currentValue", Int.MIN_VALUE) else Int.MIN_VALUE
                 val card = makeCouiCard(act, palette.cardBg)
                 card.addView(TextView(act).apply {
-                    text = ev.optString("name")
+                    text = tr(ev.optString("name"))
                     setTextColor(palette.textPrimary)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                     paint.isFakeBoldText = true
@@ -1629,7 +1630,7 @@ object MyDevicesHook {
                 for (idx in 0 until options.length()) {
                     val opt = options.optJSONObject(idx) ?: continue
                     val valInt = opt.optInt("value", idx)
-                    val label = opt.optString("description").ifBlank { valInt.toString() }
+                    val label = tr(opt.optString("description")).ifBlank { valInt.toString() }
                     val active = valInt == currentVal
                     val tv = makeChipButton(act, label, if (active) palette.activeGreen else palette.pillBg, if (active) Color.WHITE else palette.textPrimary) {
                         currentVal = valInt
@@ -1678,7 +1679,7 @@ object MyDevicesHook {
                                         val state = states[key]
                                         val known = state?.optBoolean("known", true) == true
                                         row.bind(if (known) state.optBoolean("checked") else null)
-                                        (row.getChildAt(0) as TextView).text = row.tag.toString() + if (known) "" else " · 未同步"
+                                        (row.getChildAt(0) as TextView).text = row.tag.toString() + if (known) "" else " · " + tr("未同步")
                                     }
                                 } finally { binding = false }
                             }
@@ -1691,13 +1692,13 @@ object MyDevicesHook {
                 }
             }
             mainHandler.postDelayed(poll, if (switches.any { !it.optBoolean("known", true) }) 4000L else 30000L)
-            body.addView(makeCouiSectionHeader(act, "功能开关", palette))
+            body.addView(makeCouiSectionHeader(act, tr("功能开关"), palette))
             val swCard = makeCouiCard(act, palette.cardBg).apply { setPadding(paddingLeft, 0, paddingRight, 0) }
             switches.forEachIndexed { idx, sw ->
                 if (idx > 0) swCard.addView(makeCouiDivider(act, palette))
                 val siid = sw.optInt("siid")
                 val piid = sw.optInt("piid")
-                val row = makeCouiSwitchRow(act, palette, sw.optString("name"), sw.optBoolean("checked", false)) { checked ->
+                val row = makeCouiSwitchRow(act, palette, tr(sw.optString("name")), sw.optBoolean("checked", false)) { checked ->
                     if (binding || !active()) return@makeCouiSwitchRow
                     android.util.Log.d("MijiaPanel", "tap $siid.$piid")
                     revision++
@@ -1723,14 +1724,14 @@ object MyDevicesHook {
                         }
                     }
                 }
-                row.tag = sw.optString("name")
+                row.tag = tr(sw.optString("name"))
                 if (!sw.optBoolean("known", true)) {
                     row.bind(null)
-                    (row.getChildAt(0) as TextView).text = "${row.tag} · 未同步"
+                    (row.getChildAt(0) as TextView).text = "${row.tag} · ${tr("未同步")}"
                 }
                 rows[sw.optString("key")] = row
                 if (dialog.changeVisibility != null) row.setOnLongClickListener {
-                    visibility(sw.optString("key"), sw.optString("name"))
+                    visibility(sw.optString("key"), tr(sw.optString("name")))
                     true
                 }
                 swCard.addView(row)
@@ -1740,14 +1741,14 @@ object MyDevicesHook {
 
         // 10. Quick Actions
         if (online && actions.isNotEmpty()) {
-            body.addView(makeCouiSectionHeader(act, "快捷指令", palette))
+            body.addView(makeCouiSectionHeader(act, tr("快捷指令"), palette))
             val actCard = makeCouiCard(act, palette.cardBg)
             val aScroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false }
             val aRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             for (a in actions) {
                 val siid = a.optInt("siid")
                 val aiid = a.optInt("aiid")
-                val aName = a.optString("name")
+                val aName = tr(a.optString("name"))
                 aRow.addView(makeChipButton(act, aName, palette.pillBg, palette.textPrimary) {
                     worker.execute {
                         val r = HostProviderBridge.callProvider(
@@ -1757,7 +1758,7 @@ object MyDevicesHook {
                             Bundle().apply { putString("did", did); putInt("siid", siid); putInt("aiid", aiid) },
                         )
                         mainHandler.post {
-                            Toast.makeText(act, if (r?.getBoolean("ok", false) == true) "已执行「$aName」" else "执行失败", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(act, if (r?.getBoolean("ok", false) == true) "✓ $aName" else tr("执行失败"), Toast.LENGTH_SHORT).show()
                         }
                     }
                 })
@@ -1768,12 +1769,12 @@ object MyDevicesHook {
         }
 
         if (hasPowerSwitch && online && b.getBoolean("canSchedule", false)) {
-            body.addView(makeCouiSectionHeader(act, "通用设置", palette))
-            val timerLabel = if (b.getBoolean("hardwareCountdown")) "定时关机" else "模块定时关机"
+            body.addView(makeCouiSectionHeader(act, tr("通用设置"), palette))
+            val timerLabel = if (b.getBoolean("hardwareCountdown")) tr("定时关机") else tr("模块定时关机")
             val cdCard = makeCouiCard(act, palette.cardBg)
             var activeCdMin = b.getInt("providerCountdownMin", 0)
             val cdLabel = TextView(act).apply {
-                text = if (activeCdMin > 0) "$timerLabel · 约 $activeCdMin 分钟后关闭" else timerLabel
+                text = if (activeCdMin > 0) "$timerLabel · $activeCdMin min" else timerLabel
                 setTextColor(palette.textPrimary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 paint.isFakeBoldText = true
@@ -1793,7 +1794,7 @@ object MyDevicesHook {
                     (tv.background as? GradientDrawable)?.setColor(if (sel) palette.activeGreen else palette.pillBg)
                 }
             }
-            listOf("关闭" to 0, "15分" to 15, "30分" to 30, "1小时" to 60, "2小时" to 120).forEach { (lbl, mins) ->
+            listOf(tr("已关闭") to 0, tr("15分") to 15, tr("30分") to 30, tr("1小时") to 60, tr("2小时") to 120).forEach { (lbl, mins) ->
                 val sel = (mins == 0 && activeCdMin == 0) || (mins > 0 && activeCdMin == mins)
                 val tv = makeChipButton(act, lbl, if (sel) palette.activeGreen else palette.pillBg, if (sel) Color.WHITE else palette.textPrimary) {
                     activeCdMin = mins
@@ -1808,7 +1809,7 @@ object MyDevicesHook {
                             },
                         )
                         mainHandler.post {
-                            cdLabel.text = r?.getString("message") ?: if (mins > 0) "定时关机 · 约 ${mins} 分钟后关闭" else "定时关机"
+                            cdLabel.text = r?.getString("message") ?: if (mins > 0) "$timerLabel · $mins min" else tr("定时关机")
                         }
                     }
                 }

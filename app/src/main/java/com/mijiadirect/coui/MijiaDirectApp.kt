@@ -61,6 +61,7 @@ class MijiaDirectApp : Application(), XposedServiceHelper.OnServiceListener {
 
     override fun onCreate() {
         super.onCreate()
+        appResources = resources
         TraceLogger.setContext(this)
         runCatching {
             XposedServiceHelper.registerListener(this)
@@ -85,3 +86,8 @@ class MijiaDirectApp : Application(), XposedServiceHelper.OnServiceListener {
         TraceLogger.write("XposedService", "XposedService died", this)
     }
 }
+
+// Android updates the application Resources when the app locale changes.
+private lateinit var appResources: android.content.res.Resources
+internal fun msg(id: Int): String = appResources.getString(id)
+internal fun msg(id: Int, vararg args: Any?): String = appResources.getString(id, *args)

@@ -1,8 +1,11 @@
+param([switch]$DirectDex)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Push-Location $PSScriptRoot
 try {
-    & .\gradlew.bat '-PsplitAbi=true' assembleRelease
+    $profile = if ($DirectDex) { 'direct' } else { 'compact' }
+    $out = New-Item -ItemType Directory -Force "build/distributions/$profile"
+    & .\gradlew.bat '-PsplitAbi=true' "-PdirectDex=$($DirectDex.IsPresent.ToString().ToLowerInvariant())" assembleRelease
     if ($LASTEXITCODE) { throw 'Release build failed' }
 
     foreach ($abi in 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86') {
@@ -16,6 +19,7 @@ try {
                 if (!$zip.GetEntry("META-INF/xposed/$file").Length) { throw "Missing $file in $apk" }
             }
         } finally { $zip.Dispose() }
+        Copy-Item -LiteralPath $apk.FullName -Destination $out.FullName
         "$($apk.Name)  $($apk.Length) bytes  $((Get-FileHash $apk.FullName).Hash)"
     }
 } finally { Pop-Location }

@@ -63,6 +63,10 @@
 
 运行 `./gradlew -PsplitAbi=true assembleRelease`，在 `app/build/outputs/apk/release/` 生成四个独立 APK。Windows 可运行 `.\build-release.ps1` 同时检查架构、模块入口和 5 MB 体积上限。
 
+默认压缩 DEX，优先减少下载体积。使用 `-PdirectDex=true` 或 `.\build-release.ps1 -DirectDex` 可改为直接映射 DEX，减少部分系统的安装占用。脚本分别将校验后的安装包保存到 `build/distributions/compact` 和 `build/distributions/direct`。
+
+在「设置 → 外观与主题 → 语言」选择跟随系统、简体中文、繁體中文或 English。设备和房间名称沿用米家原始名称。
+
 用 `adb shell getprop ro.product.cpu.abi` 查看设备架构，安装对应的一个 APK 即可。常见的 64 位 ARM 手机选择 `arm64-v8a`，其他可选架构为 `armeabi-v7a`、`x86_64` 和 `x86`。Release 启用了 R8、资源裁剪及 DEX 压缩。保留本次构建的 `app/build/outputs/mapping/release/mapping.txt`，便于还原混淆后的崩溃堆栈。
 
 工程沿用本地调试签名配置，包括 release 构建。仓库不含签名私钥。覆盖安装需要使用与原安装包相同的签名，正式分发前请自行配置独立签名。

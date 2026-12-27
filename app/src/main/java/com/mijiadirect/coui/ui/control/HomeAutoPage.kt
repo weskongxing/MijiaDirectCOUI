@@ -1,7 +1,14 @@
 package com.mijiadirect.coui.ui.control
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import io.github.suqi8.coui.kmp.basic.DropdownEntry
+import io.github.suqi8.coui.kmp.basic.DropdownItem
+import io.github.suqi8.coui.kmp.basic.DropdownDefaults
+import io.github.suqi8.coui.kmp.popup.OverlayDropdownPopup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -36,14 +43,13 @@ import com.mijiadirect.coui.engine.homeauto.HomeAutomationEngine
 import com.mijiadirect.coui.ui.theme.CouiPage
 import com.mijiadirect.coui.ui.theme.CouiTopBarStyle
 import io.github.suqi8.coui.kmp.basic.BasicComponent
-import io.github.suqi8.coui.kmp.basic.ButtonDefaults
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.Slider
 import io.github.suqi8.coui.kmp.basic.SnackbarHostState
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.basic.TextField
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
@@ -77,6 +83,8 @@ fun HomeAutoPage(
     val scenes = remember(rev) { MijiaStore.getManualScenes(context) }
     val automations = remember(rev) { MijiaStore.getAutomationRules(context) }
 
+    var showWifi by remember { mutableStateOf(false) }
+    var selectedRuleId by remember { mutableStateOf<String?>(null) }
     var showAddWifiDialog by remember { mutableStateOf(false) }
     var wifiInput by remember { mutableStateOf("") }
     var showAddRuleDialog by remember { mutableStateOf(false) }
@@ -100,29 +108,112 @@ fun HomeAutoPage(
     }
 
     CouiPage(
-        title = "居家自动化",
+        title = msg(R.string.ui_home_automation),
         modifier = modifier,
         subtitle = "",
         onBack = onBack,
         topBarStyle = CouiTopBarStyle.Small,
         snackbarHostState = snackbarHostState,
         overlays = {
+            PanelDialog(
+                show = showWifi,
+                title = msg(R.string.ui_home_wi_fi),
+                onDismissRequest = { showWifi = false },
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())) {
+                    Text(msg(R.string.ui_connected_means_home_tap_a_tag_to_remove_it), style = styles.bodyS, color = colors.labelSecondary)
+                    Spacer(Modifier.height(12.dp))
+                    if (cfg.homeSsids.isEmpty() && cfg.homeBssids.isEmpty()) {
+                        Text(text = msg(R.string.ui_no_home_networks), style = styles.bodyS, color = colors.labelSecondary)
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            cfg.homeSsids.forEach { ssid ->
+                                Chip(
+                                    label = "Wi-Fi: $ssid ×",
+                                    selected = true,
+                                    onClick = { saveConfig(cfg.copy(homeSsids = cfg.homeSsids - ssid)) },
+                                )
+                            }
+                            cfg.homeBssids.forEach { bssid ->
+                                Chip(
+                                    label = "BSSID: $bssid ×",
+                                    selected = true,
+                                    onClick = { saveConfig(cfg.copy(homeBssids = cfg.homeBssids - bssid)) },
+                                )
+                            }
+                        }
+                    }
+                }
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(msg(R.string.ui_add_manually)) {
+                        showWifi = false
+                        showAddWifiDialog = true
+                    },
+                    positive = DialogButtonBarAction(msg(R.string.ui_import_wi_fi), recommended = true) {
+                        showWifi = false
+                        val s = rt.lastSsid.trim().trim('"')
+                        val b = rt.lastBssid.trim().lowercase(Locale.ROOT)
+                        if (s.isNotBlank() || b.isNotBlank()) {
+                            saveConfig(
+                                cfg.copy(
+                                    homeSsids = if (s.isNotBlank()) (cfg.homeSsids + s).distinct() else cfg.homeSsids,
+                                    homeBssids = if (b.isNotBlank()) (cfg.homeBssids + b).distinct() else cfg.homeBssids,
+                                ),
+                            )
+                            scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_imported, s.ifBlank { b })) }
+                        } else {
+                            HomeAutomationEngine.requestSysUiEvaluation(context, "fetch_wifi")
+                            scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_no_wi_fi_data_yet_retry_or_add_manually)) }
+                        }
+                    },
+                )
+            }
+
+            cfg.rules.firstOrNull { it.id == selectedRuleId }?.let { rule ->
+                PanelDialog(
+                    show = true,
+                    title = rule.deviceName,
+                    summary = msg(R.string.ui_schedule),
+                    onDismissRequest = { selectedRuleId = null },
+                ) {
+                    SwitchPreference(
+                        title = msg(R.string.ui_enable_rule),
+                        checked = rule.enabled,
+                        onCheckedChange = { enabled ->
+                            saveConfig(cfg.copy(rules = cfg.rules.map {
+                                if (it.id == rule.id) it.copy(enabled = enabled) else it
+                            }))
+                        },
+                    )
+                    DialogButtonBar(
+                        negative = DialogButtonBarAction(msg(R.string.ui_close)) { selectedRuleId = null },
+                        positive = DialogButtonBarAction(msg(R.string.ui_delete_rule)) {
+                            selectedRuleId = null
+                            saveConfig(cfg.copy(rules = cfg.rules.filterNot { it.id == rule.id }))
+                        },
+                    )
+                }
+            }
             // Manual Wi-Fi SSID Dialog
             PanelDialog(
                 show = showAddWifiDialog,
-                title = "添加居家 Wi-Fi",
-                summary = "连接该 Wi-Fi 时判定为在家",
+                title = msg(R.string.ui_add_home_wi_fi),
+                summary = msg(R.string.ui_this_network_indicates_you_are_home),
                 onDismissRequest = { showAddWifiDialog = false },
             ) {
                 TextField(
                     value = wifiInput,
                     onValueChange = { wifiInput = it },
-                    label = "Wi-Fi 名称",
+                    label = msg(R.string.ui_network_name),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
                 )
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { showAddWifiDialog = false },
-                    positive = DialogButtonBarAction("添加", recommended = true) {
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { showAddWifiDialog = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_add), recommended = true) {
                         val s = wifiInput.trim().trim('"')
                         if (s.isNotBlank()) {
                             saveConfig(cfg.copy(homeSsids = (cfg.homeSsids + s).distinct()))
@@ -136,8 +227,8 @@ fun HomeAutoPage(
             // Create Time-Window Rule Dialog
             PanelDialog(
                 show = showAddRuleDialog,
-                title = "新增时段规则",
-                summary = "按时段与在离家状态自动开关设备",
+                title = msg(R.string.ui_new_schedule),
+                summary = msg(R.string.ui_control_devices_by_time_and_presence),
                 onDismissRequest = { showAddRuleDialog = false },
             ) {
                 var selectedDev by remember(showAddRuleDialog) { mutableStateOf<MijiaDevice?>(devices.firstOrNull()) }
@@ -151,31 +242,46 @@ fun HomeAutoPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp).heightIn(max = 400.dp)
+                        .padding(horizontal = 16.dp).padding(bottom = 12.dp).heightIn(max = 400.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
                     if (devices.isEmpty()) {
-                        Text(text = "请先同步设备", style = styles.bodyS, color = colors.labelSecondary)
+                        Text(text = msg(R.string.ui_sync_devices_first), style = styles.bodyS, color = colors.labelSecondary)
                     } else {
-                        OverlayDropdownPreference(
-                            title = "目标设备",
-                            items = devices.map { it.name + if (it.roomName.isBlank()) "" else " · ${it.roomName}" },
-                            selectedIndex = devices.indexOfFirst { it.did == selectedDev?.did }.coerceAtLeast(0),
-                            onSelectedIndexChange = { selectedDev = devices.getOrNull(it) },
-                        )
+                        var open by remember { mutableStateOf(false) }
+                        Box(Modifier.fillMaxWidth()) {
+                            ArrowPreference(
+                                title = msg(R.string.ui_device),
+                                summary = selectedDev?.let { listOf(it.name, it.roomName).filter(String::isNotBlank).joinToString(" · ") },
+                                onClick = { open = true },
+                            )
+                            OverlayDropdownPopup(
+                                entry = DropdownEntry(devices.map { device ->
+                                    DropdownItem(
+                                        text = device.name,
+                                        summary = device.roomName.takeIf { it.isNotBlank() },
+                                        selected = selectedDev?.did == device.did,
+                                        onClick = { selectedDev = device; open = false },
+                                    )
+                                }),
+                                show = open, onDismiss = { open = false }, onDismissFinished = {},
+                                maxHeight = 320.dp, dropdownColors = DropdownDefaults.dropdownColors(),
+                                renderInRootScaffold = true,
+                            )
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(text = "快捷时段预设", style = styles.bodyS, color = colors.labelSecondary)
+                    Text(text = msg(R.string.ui_presets), style = styles.bodyS, color = colors.labelSecondary)
                     Spacer(Modifier.height(6.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         listOf(
-                            "晚间 18:00-23:30" to ("18:00" to "23:30"),
-                            "全天 24小时" to ("00:00" to "00:00"),
-                            "夜间 19:00-05:00" to ("19:00" to "05:00"),
-                            "彻夜 20:00-07:00" to ("20:00" to "07:00"),
+                            msg(R.string.ui_evening_18_00_23_30) to ("18:00" to "23:30"),
+                            msg(R.string.ui_all_day) to ("00:00" to "00:00"),
+                            msg(R.string.ui_night_19_00_05_00) to ("19:00" to "05:00"),
+                            msg(R.string.ui_overnight_20_00_07_00) to ("20:00" to "07:00"),
                         ).forEach { (lbl, pair) ->
                             Chip(
                                 label = lbl,
@@ -189,25 +295,25 @@ fun HomeAutoPage(
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextField(value = startText, onValueChange = { startText = it }, label = "开始 HH:MM", modifier = Modifier.weight(1f))
-                        TextField(value = endText, onValueChange = { endText = it }, label = "结束 HH:MM", modifier = Modifier.weight(1f))
+                        TextField(value = startText, onValueChange = { startText = it }, label = msg(R.string.ui_start_hh_mm), modifier = Modifier.weight(1f))
+                        TextField(value = endText, onValueChange = { endText = it }, label = msg(R.string.ui_end_hh_mm), modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(10.dp))
                     if (parseTimeMin(startText) == null || parseTimeMin(endText) == null) {
-                        Text(text = "请输入有效时间，例如 18:30", style = styles.bodyS, color = colors.labelSecondary)
+                        Text(text = msg(R.string.ui_enter_a_time_such_as_18_30), style = styles.bodyS, color = colors.labelSecondary)
                     }
-                    Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                         CardListGroup {
-                            item { SwitchPreference(title = "仅在家时触发（关闭为离家触发）", checked = requireAtHome, onCheckedChange = { requireAtHome = it }) }
-                            item { SwitchPreference(title = "满足条件自动开启设备", checked = autoOn, onCheckedChange = { autoOn = it }) }
-                            item { SwitchPreference(title = "离家状态变化时自动关闭", checked = offOnLeave, onCheckedChange = { offOnLeave = it }) }
-                            item { SwitchPreference(title = "时段结束自动关闭设备", checked = offAtEnd, onCheckedChange = { offAtEnd = it }) }
+                            item { SwitchPreference(title = msg(R.string.ui_only_when_home), checked = requireAtHome, onCheckedChange = { requireAtHome = it }) }
+                            item { SwitchPreference(title = msg(R.string.ui_turn_on_when_conditions_match), checked = autoOn, onCheckedChange = { autoOn = it }) }
+                            item { SwitchPreference(title = msg(R.string.ui_turn_off_on_departure), checked = offOnLeave, onCheckedChange = { offOnLeave = it }) }
+                            item { SwitchPreference(title = msg(R.string.ui_turn_off_at_end), checked = offAtEnd, onCheckedChange = { offAtEnd = it }) }
                         }
                     }
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("取消") { showAddRuleDialog = false },
-                    positive = DialogButtonBarAction("保存规则", recommended = true,
+                    negative = DialogButtonBarAction(msg(R.string.ui_cancel)) { showAddRuleDialog = false },
+                    positive = DialogButtonBarAction(msg(R.string.ui_save_rule), recommended = true,
                         enabled = selectedDev != null && parseTimeMin(startText) != null && parseTimeMin(endText) != null) {
                         val dev = selectedDev
                         if (dev != null) {
@@ -234,7 +340,7 @@ fun HomeAutoPage(
             // Arrive/Leave Manual Scene Picker
             PanelDialog(
                 show = scenePickerMode != null,
-                title = if (scenePickerMode == "arrive") "选择「到家」自动执行场景" else "选择「离家」自动执行场景",
+                title = if (scenePickerMode == "arrive") msg(R.string.ui_arrival_scene) else msg(R.string.ui_departure_scene),
                 onDismissRequest = { scenePickerMode = null },
             ) {
                 Column(
@@ -247,7 +353,7 @@ fun HomeAutoPage(
                         CardListGroup {
                             item {
                                 BasicComponent(
-                                    title = "不触发任何场景（清空）",
+                                    title = msg(R.string.ui_no_scene),
                                     onClick = {
                                         val next = if (scenePickerMode == "arrive") cfg.copy(arriveScene = null) else cfg.copy(leaveScene = null)
                                         saveConfig(next)
@@ -259,7 +365,7 @@ fun HomeAutoPage(
                                 item {
                                     BasicComponent(
                                         title = scn.name,
-                                        summary = "${scn.homeName.ifBlank { "米家" }} · ID ${scn.sceneId}",
+                                        summary = "${scn.homeName.ifBlank { msg(R.string.ui_xiaomi_home) }} · ID ${scn.sceneId}",
                                         onClick = {
                                             val next = if (scenePickerMode == "arrive") cfg.copy(arriveScene = scn) else cfg.copy(leaveScene = scn)
                                             saveConfig(next)
@@ -272,7 +378,7 @@ fun HomeAutoPage(
                     }
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("关闭") { scenePickerMode = null },
+                    negative = DialogButtonBarAction(msg(R.string.ui_close)) { scenePickerMode = null },
                     positive = null,
                 )
             }
@@ -280,8 +386,8 @@ fun HomeAutoPage(
             // Arrive/Leave MiHome Automation Switch Picker
             PanelDialog(
                 show = autoPickerMode != null,
-                title = if (autoPickerMode == "arrive") "添加「到家」切换米家自动化" else "添加「离家」切换米家自动化",
-                summary = "可在到家/离家时自动开启或停用指定的米家云端自动化规则",
+                title = if (autoPickerMode == "arrive") msg(R.string.ui_arrival_automation) else msg(R.string.ui_departure_automation),
+                summary = msg(R.string.ui_enable_or_disable_cloud_rules_when_you_arrive_or_l),
                 onDismissRequest = { autoPickerMode = null },
             ) {
                 var targetEnable by remember(autoPickerMode) { mutableStateOf(true) }
@@ -298,8 +404,8 @@ fun HomeAutoPage(
                             .padding(bottom = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Chip(label = "动作：启用该自动化", selected = targetEnable, onClick = { targetEnable = true })
-                        Chip(label = "动作：停用该自动化", selected = !targetEnable, onClick = { targetEnable = false })
+                        Chip(label = msg(R.string.ui_enable_automation), selected = targetEnable, onClick = { targetEnable = true })
+                        Chip(label = msg(R.string.ui_disable_automation), selected = !targetEnable, onClick = { targetEnable = false })
                     }
                     if (automations.isNotEmpty()) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp)) {
@@ -338,32 +444,32 @@ fun HomeAutoPage(
                             }
                         }
                     }
-                    Text(text = "或手动填写米家自动化 Scene ID", style = styles.bodyS, color = colors.labelSecondary)
+                    Text(text = msg(R.string.ui_or_enter_the_scene_id), style = styles.bodyS, color = colors.labelSecondary)
                     Spacer(Modifier.height(6.dp))
-                    TextField(value = manualAutoNameInput, onValueChange = { manualAutoNameInput = it }, label = "备注名称", modifier = Modifier.fillMaxWidth())
+                    TextField(value = manualAutoNameInput, onValueChange = { manualAutoNameInput = it }, label = msg(R.string.ui_display_name), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
                     TextField(value = manualAutoIdInput, onValueChange = { manualAutoIdInput = it }, label = "scene_id / us_id", modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
                 }
                 DialogButtonBar(
-                    negative = DialogButtonBarAction("拉取云端列表") {
+                    negative = DialogButtonBarAction(msg(R.string.ui_fetch_rules)) {
                         scope.launch {
                             val r = withContext(Dispatchers.IO) { MijiaCloudClient.fetchAutomations(context) }
                             rev++
                             snackbarHostState.showSnackbar(
                                 r.fold(
-                                    onSuccess = { "已拉取 ${it.size} 条米家自动化规则" },
-                                    onFailure = { "拉取失败：${it.message}" },
+                                    onSuccess = { msg(R.string.ui_fetched_rules, it.size) },
+                                    onFailure = { msg(R.string.ui_fetch_failed, it.message) },
                                 ),
                             )
                         }
                     },
-                    positive = DialogButtonBarAction("手动添加", recommended = true) {
+                    positive = DialogButtonBarAction(msg(R.string.ui_add_manually), recommended = true) {
                         val sid = manualAutoIdInput.trim()
                         if (sid.isNotBlank()) {
                             val home = MijiaStore.getHomes(context).firstOrNull()
                             val target = AutoSwitchTarget(
                                 sceneId = sid,
-                                name = manualAutoNameInput.trim().ifBlank { "自动化 $sid" },
+                                name = manualAutoNameInput.trim().ifBlank { msg(R.string.ui_automation, sid) },
                                 homeId = home?.id.orEmpty(),
                                 homeName = home?.name.orEmpty(),
                                 ownerUid = home?.uid.orEmpty(),
@@ -390,36 +496,30 @@ fun HomeAutoPage(
                 CardListGroup {
                     item {
                         val srcDesc = when (rt.matchSource) {
-                            "wifi" -> "Wi-Fi 命中 (${rt.lastSsid.ifBlank { rt.lastBssid }})"
-                            "geofence" -> "地理围栏命中 (${rt.lastHomeDistM}m)"
-                            else -> if (rt.wifiConnected) "当前 Wi-Fi：${rt.lastSsid.ifBlank { "已连接" }}（未匹配居家列表）" else "当前未连接居家 Wi-Fi"
+                            "wifi" -> msg(R.string.ui_wi_fi_matched, rt.lastSsid.ifBlank { rt.lastBssid })
+                            "geofence" -> msg(R.string.ui_inside_geofence_m, rt.lastHomeDistM)
+                            else -> if (rt.wifiConnected) msg(R.string.ui_wi_fi_not_home, rt.lastSsid.ifBlank { msg(R.string.ui_connected) }) else msg(R.string.ui_no_home_wi_fi_connection)
                         }
-                        val debounceNote = if (rt.pendingLeaveSinceMs > 0L) " · 离家防抖计时中" else ""
-                        BasicComponent(
-                            title = if (rt.atHome) "当前判定：在家$debounceNote" else "当前判定：离家",
-                            summary = srcDesc,
-                            endActions = {
-                                TextButton(
-                                    text = "立即检测",
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    onClick = {
-                                        scope.launch(Dispatchers.IO) {
-                                            HomeAutomationEngine.evaluate(context, "manual_user_eval", HomeAutomationEngine.EnvSnapshot())
-                                            HomeAutomationEngine.requestSysUiEvaluation(context, "manual_user_eval")
-                                            withContext(Dispatchers.Main) {
-                                                rev++
-                                                snackbarHostState.showSnackbar("已完成在/离家状态评估并同步 SystemUI")
-                                            }
-                                        }
-                                    },
-                                )
+                        val debounceNote = if (rt.pendingLeaveSinceMs > 0L) msg(R.string.ui_departure_pending) else ""
+                        ArrowPreference(
+                            title = if (rt.atHome) msg(R.string.ui_home_115, debounceNote) else msg(R.string.ui_away_116),
+                            summary = msg(R.string.ui_tap_to_check, srcDesc),
+                            onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    HomeAutomationEngine.evaluate(context, "manual_user_eval", HomeAutomationEngine.EnvSnapshot())
+                                    HomeAutomationEngine.requestSysUiEvaluation(context, "manual_user_eval")
+                                    withContext(Dispatchers.Main) {
+                                        rev++
+                                        snackbarHostState.showSnackbar(msg(R.string.ui_presence_synced_with_system_ui))
+                                    }
+                                }
                             },
                         )
                     }
                     item {
                         SwitchPreference(
-                            title = "启用居家自动化",
-                            summary = "根据在离家状态自动触发联动",
+                            title = msg(R.string.ui_enable_home_automation),
+                            summary = msg(R.string.ui_run_actions_when_presence_changes),
                             checked = cfg.enabled,
                             onCheckedChange = { saveConfig(cfg.copy(enabled = it)) },
                         )
@@ -430,77 +530,23 @@ fun HomeAutoPage(
 
         // 2. Wi-Fi & Geofence Presence Sources
         item(key = "presence_sources") {
-            PreferenceCategory(title = "在家判定条件")
+            PreferenceCategory(title = msg(R.string.ui_presence_detection))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(text = "居家 Wi-Fi（点按移除）", style = styles.bodyM, color = colors.labelPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            if (cfg.homeSsids.isEmpty() && cfg.homeBssids.isEmpty()) {
-                                Text(text = "尚未登记居家 Wi-Fi", style = styles.bodyS, color = colors.labelSecondary)
-                            } else {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    cfg.homeSsids.forEach { ssid ->
-                                        Chip(
-                                            label = "Wi-Fi: $ssid ×",
-                                            selected = true,
-                                            onClick = { saveConfig(cfg.copy(homeSsids = cfg.homeSsids - ssid)) },
-                                        )
-                                    }
-                                    cfg.homeBssids.forEach { bssid ->
-                                        Chip(
-                                            label = "BSSID: $bssid ×",
-                                            selected = true,
-                                            onClick = { saveConfig(cfg.copy(homeBssids = cfg.homeBssids - bssid)) },
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                TextButton(
-                                    text = "导入当前 Wi-Fi",
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    onClick = {
-                                        val s = rt.lastSsid.trim().trim('"')
-                                        val b = rt.lastBssid.trim().lowercase(Locale.ROOT)
-                                        if (s.isNotBlank() || b.isNotBlank()) {
-                                            saveConfig(
-                                                cfg.copy(
-                                                    homeSsids = if (s.isNotBlank()) (cfg.homeSsids + s).distinct() else cfg.homeSsids,
-                                                    homeBssids = if (b.isNotBlank()) (cfg.homeBssids + b).distinct() else cfg.homeBssids,
-                                                ),
-                                            )
-                                            scope.launch { snackbarHostState.showSnackbar("已导入居家 Wi-Fi：${s.ifBlank { b }}") }
-                                        } else {
-                                            HomeAutomationEngine.requestSysUiEvaluation(context, "fetch_wifi")
-                                            scope.launch { snackbarHostState.showSnackbar("尚未收到 SystemUI Wi-Fi 快照，请稍后再试或手动添加") }
-                                        }
-                                    },
-                                )
-                                TextButton(
-                                    text = "手动添加",
-                                    onClick = { showAddWifiDialog = true },
-                                )
-                            }
-                        }
+                        ArrowPreference(
+                            title = msg(R.string.ui_home_wi_fi),
+                            summary = (cfg.homeSsids + cfg.homeBssids).joinToString("、").ifBlank { msg(R.string.ui_import_wi_fi_or_add_manually) },
+                            onClick = { showWifi = true },
+                        )
                     }
                     item {
                         SwitchPreference(
-                            title = "地理围栏",
+                            title = msg(R.string.ui_geofence),
                             summary = if (cfg.homeLat != 0.0 || cfg.homeLon != 0.0) {
-                                "半径 ${cfg.homeRadiusM}m"
+                                msg(R.string.ui_radius_m, cfg.homeRadiusM)
                             } else {
-                                "按位置辅助判断在家状态"
+                                msg(R.string.ui_use_location_to_detect_presence)
                             },
                             checked = cfg.geofenceEnabled,
                             onCheckedChange = { saveConfig(cfg.copy(geofenceEnabled = it)) },
@@ -509,7 +555,7 @@ fun HomeAutoPage(
                     if (cfg.geofenceEnabled) {
                         item {
                             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                Text(text = "围栏判定半径：${cfg.homeRadiusM} 米", style = styles.bodyS, color = colors.labelSecondary)
+                                Text(text = msg(R.string.ui_radius_m_126, cfg.homeRadiusM), style = styles.bodyS, color = colors.labelSecondary)
                                 Slider(
                                     value = cfg.homeRadiusM.toFloat().coerceIn(100f, 1000f),
                                     onValueChange = {
@@ -520,52 +566,39 @@ fun HomeAutoPage(
                                     valueRange = 100f..1000f,
                                     onValueChangeFinished = { HomeAutomationEngine.requestSysUiEvaluation(context, "radius_change") },
                                 )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    TextButton(
-                                        text = "锚定当前位置为家",
-                                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                                        onClick = {
-                                            if (rt.hasLocation && (rt.lastLat != 0.0 || rt.lastLon != 0.0)) {
-                                                saveConfig(cfg.copy(homeLat = rt.lastLat, homeLon = rt.lastLon))
-                                                scope.launch { snackbarHostState.showSnackbar("已锚定家的地理坐标") }
-                                            } else {
-                                                HomeAutomationEngine.requestSysUiEvaluation(context, "anchor_loc")
-                                                scope.launch { snackbarHostState.showSnackbar("未获取到 SystemUI 被动定位缓存，请先打开地图触发一次系统定位") }
-                                            }
-                                        },
-                                    )
-                                    if (cfg.homeLat != 0.0 || cfg.homeLon != 0.0) {
-                                        TextButton(
-                                            text = "清除锚点",
-                                            onClick = { saveConfig(cfg.copy(homeLat = 0.0, homeLon = 0.0)) },
-                                        )
+                            }
+                        }
+                        item {
+                            ArrowPreference(
+                                title = msg(R.string.ui_set_current_location_as_home),
+                                onClick = {
+                                    if (rt.hasLocation && (rt.lastLat != 0.0 || rt.lastLon != 0.0)) {
+                                        saveConfig(cfg.copy(homeLat = rt.lastLat, homeLon = rt.lastLon))
+                                        scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_home_location_saved)) }
+                                    } else {
+                                        HomeAutomationEngine.requestSysUiEvaluation(context, "anchor_loc")
+                                        scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_no_location_yet_open_maps_to_update_it)) }
                                     }
-                                }
+                                },
+                            )
+                        }
+                        if (cfg.homeLat != 0.0 || cfg.homeLon != 0.0) {
+                            item {
+                                ArrowPreference(
+                                    title = msg(R.string.ui_clear_home_location),
+                                    onClick = { saveConfig(cfg.copy(homeLat = 0.0, homeLon = 0.0)) },
+                                )
                             }
                         }
                     }
                     item {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(text = "离家防抖延迟", style = styles.bodyM, color = colors.labelPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                listOf(0, 1, 3, 5, 10).forEach { mins ->
-                                    Chip(
-                                        label = if (mins == 0) "立即" else "${mins}分钟",
-                                        selected = cfg.leaveDelayMin == mins,
-                                        onClick = { saveConfig(cfg.copy(leaveDelayMin = mins)) },
-                                    )
-                                }
-                            }
-                        }
+                        val delays = listOf(0, 1, 3, 5, 10)
+                        OverlayDropdownPreference(
+                            title = msg(R.string.ui_departure_delay),
+                            items = delays.map { if (it == 0) msg(R.string.ui_immediately) else msg(R.string.ui_min, it) },
+                            selectedIndex = delays.indexOf(cfg.leaveDelayMin).coerceAtLeast(0),
+                            onSelectedIndexChange = { saveConfig(cfg.copy(leaveDelayMin = delays[it])) },
+                        )
                     }
                 }
             }
@@ -573,49 +606,33 @@ fun HomeAutoPage(
 
         // 3. Time-Window Device Rules
         item(key = "time_rules") {
-            PreferenceCategory(title = "时段设备规则 (${cfg.rules.size})")
+            PreferenceCategory(title = msg(R.string.ui_device_schedules, cfg.rules.size))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
-                        BasicComponent(
-                            title = "新增时段规则",
-                            summary = "按时段与在离家条件开关设备",
-                            endActions = {
-                                TextButton(
-                                    text = "新增",
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    onClick = { showAddRuleDialog = true },
-                                )
-                            },
+                        ArrowPreference(
+                            title = msg(R.string.ui_new_schedule),
+                            summary = msg(R.string.ui_control_devices_by_time_and_presence_135),
                             onClick = { showAddRuleDialog = true },
                         )
                     }
                     cfg.rules.forEach { rule ->
                         val windowText = if (rule.startMin == rule.endMin) {
-                            "全天 24小时"
+                            msg(R.string.ui_all_day)
                         } else {
                             "${HomeAutomationEngine.formatMinutes(rule.startMin)} - ${HomeAutomationEngine.formatMinutes(rule.endMin)}"
                         }
                         val condDesc = buildList {
-                            add(if (rule.requireAtHome) "在家生效" else "离家生效")
-                            if (rule.autoOn) add("满足开")
-                            if (rule.offOnLeave) add("离开关")
-                            if (rule.offAtEnd) add("到期关")
+                            add(if (rule.requireAtHome) msg(R.string.ui_home_136) else msg(R.string.ui_away_137))
+                            if (rule.autoOn) add(msg(R.string.ui_on_when_matched))
+                            if (rule.offOnLeave) add(msg(R.string.ui_off_on_departure))
+                            if (rule.offAtEnd) add(msg(R.string.ui_off_at_end))
                         }.joinToString(" · ")
                         item {
-                            SwitchPreference(
+                            ArrowPreference(
                                 title = "${rule.deviceName} ($windowText)",
-                                summary = condDesc,
-                                checked = rule.enabled,
-                                endActions = {
-                                    TextButton(
-                                        text = "删除",
-                                        onClick = { saveConfig(cfg.copy(rules = cfg.rules.filterNot { it.id == rule.id })) },
-                                    )
-                                },
-                                onCheckedChange = { en ->
-                                    saveConfig(cfg.copy(rules = cfg.rules.map { if (it.id == rule.id) it.copy(enabled = en) else it }))
-                                },
+                                summary = (if (rule.enabled) msg(R.string.ui_enabled) else msg(R.string.ui_disabled_142)) + " · $condDesc",
+                                onClick = { selectedRuleId = rule.id },
                             )
                         }
                     }
@@ -625,38 +642,34 @@ fun HomeAutoPage(
 
         // 4. Arrive / Leave Scenes & Automation Switches
         item(key = "arrive_leave_actions") {
-            PreferenceCategory(title = "到家与离家联动")
+            PreferenceCategory(title = msg(R.string.ui_arrival_and_departure))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
-                        BasicComponent(
-                            title = "到家执行场景",
-                            summary = cfg.arriveScene?.name ?: "未配置",
-                            endActions = { TextButton(text = "选择", onClick = { scenePickerMode = "arrive" }) },
+                        ArrowPreference(
+                            title = msg(R.string.ui_arrival_scene_144),
+                            summary = cfg.arriveScene?.name ?: msg(R.string.ui_not_set),
                             onClick = { scenePickerMode = "arrive" },
                         )
                     }
                     item {
                         BasicComponent(
-                            title = "离家执行场景",
-                            summary = cfg.leaveScene?.name ?: "未配置",
-                            endActions = { TextButton(text = "选择", onClick = { scenePickerMode = "leave" }) },
+                            title = msg(R.string.ui_departure_scene_146),
+                            summary = cfg.leaveScene?.name ?: msg(R.string.ui_not_set),
                             onClick = { scenePickerMode = "leave" },
                         )
                     }
                     item {
                         BasicComponent(
-                            title = "到家切换自动化 (${cfg.arriveAutoSwitches.size})",
-                            summary = cfg.arriveAutoSwitches.joinToString("、") { "${it.name}->${if (it.targetEnable) "开" else "关"}" }.ifBlank { "未配置" },
-                            endActions = { TextButton(text = "添加", onClick = { autoPickerMode = "arrive" }) },
+                            title = msg(R.string.ui_arrival_rules, cfg.arriveAutoSwitches.size),
+                            summary = cfg.arriveAutoSwitches.joinToString("、") { "${it.name}->${if (it.targetEnable) msg(R.string.ui_on) else msg(R.string.ui_off)}" }.ifBlank { msg(R.string.ui_not_set) },
                             onClick = { autoPickerMode = "arrive" },
                         )
                     }
                     item {
                         BasicComponent(
-                            title = "离家切换自动化 (${cfg.leaveAutoSwitches.size})",
-                            summary = cfg.leaveAutoSwitches.joinToString("、") { "${it.name}->${if (it.targetEnable) "开" else "关"}" }.ifBlank { "未配置" },
-                            endActions = { TextButton(text = "添加", onClick = { autoPickerMode = "leave" }) },
+                            title = msg(R.string.ui_departure_rules, cfg.leaveAutoSwitches.size),
+                            summary = cfg.leaveAutoSwitches.joinToString("、") { "${it.name}->${if (it.targetEnable) msg(R.string.ui_on) else msg(R.string.ui_off)}" }.ifBlank { msg(R.string.ui_not_set) },
                             onClick = { autoPickerMode = "leave" },
                         )
                     }
@@ -666,11 +679,11 @@ fun HomeAutoPage(
 
         // 5. Recent 12-entry Rolling Log
         item(key = "homeauto_logs") {
-            PreferenceCategory(title = "执行记录")
+            PreferenceCategory(title = msg(R.string.ui_activity))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                     if (rt.logs.isEmpty()) {
-                        Text(text = "暂无自动化触发日志", style = styles.bodyS, color = colors.labelSecondary)
+                        Text(text = msg(R.string.ui_no_activity_yet), style = styles.bodyS, color = colors.labelSecondary)
                     } else {
                         rt.logs.forEach { line ->
                             Text(

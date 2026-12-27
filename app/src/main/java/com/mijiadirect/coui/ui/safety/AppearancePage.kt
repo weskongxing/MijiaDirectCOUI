@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.safety
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,17 +33,20 @@ fun AppearancePage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val manager = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.app.LocaleManager::class.java)
+    val tags = listOf("", "zh-Hans", "zh-Hant", "en")
+    val current = manager.applicationLocales[0]
     val modes = listOf(
-        AppColorMode.SYSTEM to "跟随系统", AppColorMode.LIGHT to "浅色模式", AppColorMode.DARK to "深色模式",
-        AppColorMode.MONET_SYSTEM to "莫奈跟随系统", AppColorMode.MONET_LIGHT to "莫奈浅色",
-        AppColorMode.MONET_DARK to "莫奈深色",
+        AppColorMode.SYSTEM to msg(R.string.ui_system_default), AppColorMode.LIGHT to msg(R.string.ui_light), AppColorMode.DARK to msg(R.string.ui_dark),
+        AppColorMode.MONET_SYSTEM to msg(R.string.ui_dynamic_system), AppColorMode.MONET_LIGHT to msg(R.string.ui_dynamic_light),
+        AppColorMode.MONET_DARK to msg(R.string.ui_dynamic_dark),
     )
-    val styles = listOf(AppDarkStyle.FOLLOW_SYSTEM to "跟随系统", AppDarkStyle.ENHANCED to "增强",
-        AppDarkStyle.MEDIUM to "适中", AppDarkStyle.GENTLE to "柔和")
+    val styles = listOf(AppDarkStyle.FOLLOW_SYSTEM to msg(R.string.ui_system_default), AppDarkStyle.ENHANCED to msg(R.string.ui_enhanced),
+        AppDarkStyle.MEDIUM to msg(R.string.ui_medium), AppDarkStyle.GENTLE to msg(R.string.ui_soft))
     val shaderSupported = isRuntimeShaderSupported()
 
     CouiPage(
-        title = "外观与主题",
+        title = msg(R.string.ui_appearance),
         modifier = modifier,
         subtitle = "",
         onBack = onBack,
@@ -49,19 +54,31 @@ fun AppearancePage(
     ) {
         item(key = "preview") { ThemePreview() }
         item(key = "color_mode_section") {
-            PreferenceCategory(title = "主题与配色")
+            PreferenceCategory(title = msg(R.string.ui_theme_and_colors))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         OverlayDropdownPreference(
-                            title = "主题模式", items = modes.map { it.second },
+                            title = msg(R.string.ui_language),
+                            items = listOf(msg(R.string.ui_system_default), "简体中文", "繁體中文", "English"),
+                            selectedIndex = when (current?.language) {
+                                "en" -> 3
+                                "zh" -> if (current.script == "Hant" || current.country in listOf("TW", "HK", "MO")) 2 else 1
+                                else -> 0
+                            },
+                            onSelectedIndexChange = { manager.applicationLocales = android.os.LocaleList.forLanguageTags(tags[it]) },
+                        )
+                    }
+                    item {
+                        OverlayDropdownPreference(
+                            title = msg(R.string.ui_theme), items = modes.map { it.second },
                             selectedIndex = modes.indexOfFirst { it.first == themeConfig.colorMode },
                             onSelectedIndexChange = { onUpdateThemeConfig(themeConfig.copy(colorMode = modes[it].first)) },
                         )
                     }
                     item {
                         OverlayDropdownPreference(
-                            title = "暗色风格", items = styles.map { it.second },
+                            title = msg(R.string.ui_dark_style), items = styles.map { it.second },
                             selectedIndex = styles.indexOfFirst { it.first == themeConfig.darkStyle },
                             onSelectedIndexChange = { onUpdateThemeConfig(themeConfig.copy(darkStyle = styles[it].first)) },
                         )
@@ -71,13 +88,13 @@ fun AppearancePage(
         }
 
         item(key = "blur_section") {
-            PreferenceCategory(title = "视觉效果")
+            PreferenceCategory(title = msg(R.string.ui_visual_effects))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         SwitchPreference(
-                            title = "实时模糊效果",
-                            summary = if (shaderSupported) "顶栏、底栏与弹窗模糊" else "当前设备不支持",
+                            title = msg(R.string.ui_live_blur),
+                            summary = if (shaderSupported) msg(R.string.ui_blur_bars_and_dialogs) else msg(R.string.ui_unsupported_on_this_device),
                             checked = themeConfig.materialBlurEnabled,
                             enabled = shaderSupported,
                             onCheckedChange = { onUpdateThemeConfig(themeConfig.copy(materialBlurEnabled = it)) },

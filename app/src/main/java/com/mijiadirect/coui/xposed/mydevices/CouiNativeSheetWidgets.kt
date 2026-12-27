@@ -131,6 +131,9 @@ internal class CouiHeroCircleView(
         if (Build.VERSION.SDK_INT >= 29) isForceDarkAllowed = false
     }
 
+    private val glyphBounds = RectF()
+    private val glyphPath = Path()
+
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
@@ -148,7 +151,7 @@ internal class CouiHeroCircleView(
         val s = r * 0.44f
         when (glyph) {
             HeroGlyph.POWER -> {
-                val arc = RectF(cx - s, cy - s, cx + s, cy + s)
+                val arc = glyphBounds.apply { set(cx - s, cy - s, cx + s, cy + s) }
                 canvas.drawArc(arc, -52f, 284f, false, strokePaint)
                 canvas.drawLine(cx, cy - s * 1.12f, cx, cy - s * 0.15f, strokePaint)
             }
@@ -159,7 +162,7 @@ internal class CouiHeroCircleView(
                     else -> "3"
                 }
                 // Subtle arc + bold gear numeral
-                val arc = RectF(cx - s * 1.05f, cy - s * 1.05f, cx + s * 1.05f, cy + s * 1.05f)
+                val arc = glyphBounds.apply { set(cx - s * 1.05f, cy - s * 1.05f, cx + s * 1.05f, cy + s * 1.05f) }
                 strokePaint.alpha = 110
                 val sweep = when (glyph) {
                     HeroGlyph.FAN_1 -> 100f
@@ -173,7 +176,8 @@ internal class CouiHeroCircleView(
                 canvas.drawText(num, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
             }
             HeroGlyph.DROPLET -> {
-                val path = Path().apply {
+                val path = glyphPath.apply {
+                    rewind()
                     moveTo(cx, cy - s * 1.05f)
                     cubicTo(cx + s * 0.95f, cy - s * 0.05f, cx + s * 0.85f, cy + s * 0.95f, cx, cy + s * 0.95f)
                     cubicTo(cx - s * 0.85f, cy + s * 0.95f, cx - s * 0.95f, cy - s * 0.05f, cx, cy - s * 1.05f)
@@ -209,9 +213,10 @@ internal class CouiHeroCircleView(
                 canvas.drawText("A", cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
             }
             HeroGlyph.CAMERA -> {
-                val body = RectF(cx - s * 0.95f, cy - s * 0.62f, cx + s * 0.35f, cy + s * 0.62f)
+                val body = glyphBounds.apply { set(cx - s * 0.95f, cy - s * 0.62f, cx + s * 0.35f, cy + s * 0.62f) }
                 canvas.drawRoundRect(body, 3f * d, 3f * d, strokePaint)
-                val tri = Path().apply {
+                val tri = glyphPath.apply {
+                    rewind()
                     moveTo(cx + s * 0.42f, cy - s * 0.25f)
                     lineTo(cx + s * 1.0f, cy - s * 0.55f)
                     lineTo(cx + s * 1.0f, cy + s * 0.55f)
@@ -221,7 +226,7 @@ internal class CouiHeroCircleView(
                 canvas.drawPath(tri, strokePaint)
             }
             HeroGlyph.REFRESH -> {
-                val arc = RectF(cx - s * 0.9f, cy - s * 0.9f, cx + s * 0.9f, cy + s * 0.9f)
+                val arc = glyphBounds.apply { set(cx - s * 0.9f, cy - s * 0.9f, cx + s * 0.9f, cy + s * 0.9f) }
                 canvas.drawArc(arc, -45f, 290f, false, strokePaint)
                 canvas.drawLine(cx + s * 0.62f, cy - s * 0.95f, cx + s * 0.72f, cy - s * 0.35f, strokePaint)
                 canvas.drawLine(cx + s * 0.15f, cy - s * 0.42f, cx + s * 0.72f, cy - s * 0.35f, strokePaint)
@@ -301,6 +306,8 @@ internal class CouiBatteryIconView(
         setMeasuredDimension((22f * d).roundToInt(), (12f * d).roundToInt())
     }
 
+    private val bodyRect = RectF()
+
     override fun onDraw(canvas: Canvas) {
         val pct = levelPct.coerceIn(0, 100)
         val bodyW = width - 3.5f * d
@@ -308,14 +315,14 @@ internal class CouiBatteryIconView(
         val top = (height - bodyH) / 2f
         strokePaint.color = if (pct <= 15) palette.dangerRed else palette.textPrimary
         strokePaint.strokeWidth = 1.25f * d
-        val bodyRect = RectF(0.8f * d, top, bodyW, top + bodyH)
+        bodyRect.set(0.8f * d, top, bodyW, top + bodyH)
         canvas.drawRoundRect(bodyRect, 2.5f * d, 2.5f * d, strokePaint)
 
         // Terminal nub
         fillPaint.color = strokePaint.color
         val nubTop = height * 0.3f
         val nubBot = height * 0.7f
-        canvas.drawRoundRect(RectF(bodyW + 0.8f * d, nubTop, width - 0.5f * d, nubBot), 1f * d, 1f * d, fillPaint)
+        canvas.drawRoundRect(bodyW + 0.8f * d, nubTop, width - 0.5f * d, nubBot, 1f * d, 1f * d, fillPaint)
 
         // Inner fill
         val inset = 2.2f * d
@@ -324,7 +331,7 @@ internal class CouiBatteryIconView(
         if (fillW > 0.5f) {
             fillPaint.color = if (pct <= 15) palette.dangerRed else palette.textPrimary
             canvas.drawRoundRect(
-                RectF(bodyRect.left + inset, bodyRect.top + inset, bodyRect.left + inset + fillW, bodyRect.bottom - inset),
+                bodyRect.left + inset, bodyRect.top + inset, bodyRect.left + inset + fillW, bodyRect.bottom - inset,
                 1.2f * d,
                 1.2f * d,
                 fillPaint,
@@ -391,7 +398,7 @@ internal class CouiToggleSwitchView(
         val r = h / 2f
         val offColor = if (palette.isDark) Color.rgb(74, 77, 86) else Color.rgb(206, 210, 219)
         trackPaint.color = blendColor(offColor, palette.activeGreen, progress)
-        canvas.drawRoundRect(RectF(0f, 0f, w, h), r, r, trackPaint)
+        canvas.drawRoundRect(0f, 0f, w, h, r, r, trackPaint)
 
         val pad = 3f * d
         val thumbR = (h - pad * 2f) / 2f
@@ -454,13 +461,13 @@ internal class CouiCapsuleSliderView(
         val radius = trackH / 2f
 
         trackPaint.color = palette.trackBg
-        canvas.drawRoundRect(RectF(0f, top, w, top + trackH), radius, radius, trackPaint)
+        canvas.drawRoundRect(0f, top, w, top + trackH, radius, radius, trackPaint)
 
         val span = (maxVal - minVal).coerceAtLeast(0.0001)
         val ratio = ((currentValue - minVal) / span).toFloat().coerceIn(0f, 1f)
         val fillW = max(trackH, ratio * w)
         fillPaint.color = palette.activeGreen
-        canvas.drawRoundRect(RectF(0f, top, fillW, top + trackH), radius, radius, fillPaint)
+        canvas.drawRoundRect(0f, top, fillW, top + trackH, radius, radius, fillPaint)
 
         // Subtle vertical pill grip inside the right edge of active fill (ColorOS 17 style)
         handlePaint.color = Color.argb(235, 255, 255, 255)
@@ -468,7 +475,7 @@ internal class CouiCapsuleSliderView(
         val gripH = 11f * d
         val gx = (fillW - radius * 0.85f).coerceIn(radius * 0.65f, w - radius * 0.65f)
         canvas.drawRoundRect(
-            RectF(gx - gripW / 2f, h / 2f - gripH / 2f, gx + gripW / 2f, h / 2f + gripH / 2f),
+            gx - gripW / 2f, h / 2f - gripH / 2f, gx + gripW / 2f, h / 2f + gripH / 2f,
             gripW / 2f,
             gripW / 2f,
             handlePaint,
@@ -539,11 +546,31 @@ internal class SensorTrendChartView(
     private val title: String,
     private val unit: String,
     private val isIntMetric: Boolean,
+    private val tr: com.mijiadirect.coui.xposed.PanelText,
 ) : View(context) {
     data class Point(val timeSec: Long, val value: Double)
 
     private val d = context.resources.displayMetrics.density
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val timestamp = Date()
+    private val linePath = Path()
+    private val areaPath = Path()
+    private var xs = FloatArray(0)
+    private var ys = FloatArray(0)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val rgb = palette.chartBlue and 0x00ffffff
+        val alpha = if (palette.isDark) 76 else 56
+        areaPaint.shader = LinearGradient(
+            0f, 36f * d, 0f, h - 24f * d, rgb or (alpha shl 24), rgb, Shader.TileMode.CLAMP,
+        )
+    }
+
+    private fun formatTime(seconds: Long): String {
+        timestamp.time = seconds * 1000L
+        return timeFmt.format(timestamp)
+    }
+
 
     private var points: List<Point> = emptyList()
     private var loading: Boolean = false
@@ -594,6 +621,10 @@ internal class SensorTrendChartView(
 
     fun setData(pts: List<Point>, isLoading: Boolean = false) {
         points = pts.sortedBy { it.timeSec }
+        if (xs.size != points.size) {
+            xs = FloatArray(points.size)
+            ys = FloatArray(points.size)
+        }
         loading = isLoading
         scrubIndex = -1
         invalidate()
@@ -619,11 +650,11 @@ internal class SensorTrendChartView(
         val latest = points.lastOrNull()
         val headerRight = if (scrubIndex in points.indices) {
             val sp = points[scrubIndex]
-            "${timeFmt.format(Date(sp.timeSec * 1000L))} · ${formatNum(sp.value)}$unit"
+            "${formatTime(sp.timeSec)} · ${formatNum(sp.value)}$unit"
         } else if (latest != null) {
             "${formatNum(latest.value)}$unit"
         } else {
-            if (loading) "同步中…" else "暂无记录"
+            if (loading) tr("同步中…") else tr("暂无记录")
         }
         liveValPaint.color = palette.chartBlue
         canvas.drawText(headerRight, w, 16f * d, liveValPaint)
@@ -673,7 +704,7 @@ internal class SensorTrendChartView(
             val frac = i.toFloat() / xTicks.toFloat()
             val x = plotLeft + frac * plotW
             val tSec = minTimeSec + (frac * tSpan).toLong()
-            val lbl = timeFmt.format(Date(tSec * 1000L))
+            val lbl = formatTime(tSec)
             val clampedX = when (i) {
                 0 -> plotLeft + 16f * d
                 xTicks -> plotRight - 16f * d
@@ -685,7 +716,7 @@ internal class SensorTrendChartView(
         if (points.isEmpty()) {
             axisPaint.textAlign = Paint.Align.CENTER
             axisPaint.color = palette.textTertiary
-            canvas.drawText(if (loading) "正在获取 24 小时历史曲线…" else "暂无历史数据", plotLeft + plotW / 2f, plotTop + plotH / 2f, axisPaint)
+            canvas.drawText(if (loading) tr("正在获取 24 小时历史曲线…") else tr("暂无历史数据"), plotLeft + plotW / 2f, plotTop + plotH / 2f, axisPaint)
             return
         }
 
@@ -709,10 +740,8 @@ internal class SensorTrendChartView(
         }
 
         // Build smooth line + gradient area path
-        val linePath = Path()
-        val areaPath = Path()
-        val xs = FloatArray(points.size)
-        val ys = FloatArray(points.size)
+        linePath.rewind()
+        areaPath.rewind()
         for (i in points.indices) {
             xs[i] = ptX(points[i])
             ys[i] = ptY(points[i])
@@ -728,15 +757,6 @@ internal class SensorTrendChartView(
         areaPath.lineTo(xs.last(), plotBottom)
         areaPath.close()
 
-        areaPaint.shader = LinearGradient(
-            0f,
-            plotTop,
-            0f,
-            plotBottom,
-            Color.argb(if (palette.isDark) 76 else 56, Color.red(palette.chartBlue), Color.green(palette.chartBlue), Color.blue(palette.chartBlue)),
-            Color.argb(0, Color.red(palette.chartBlue), Color.green(palette.chartBlue), Color.blue(palette.chartBlue)),
-            Shader.TileMode.CLAMP,
-        )
         canvas.drawPath(areaPath, areaPaint)
 
         linePaint.color = palette.chartBlue
@@ -786,7 +806,7 @@ internal class SensorTrendChartView(
             y + 7f * d
         }
         badgeBgPaint.color = palette.chartBlue
-        canvas.drawRoundRect(RectF(cx - pillW / 2f, pillTop, cx + pillW / 2f, pillTop + pillH), pillH / 2f, pillH / 2f, badgeBgPaint)
+        canvas.drawRoundRect(cx - pillW / 2f, pillTop, cx + pillW / 2f, pillTop + pillH, pillH / 2f, pillH / 2f, badgeBgPaint)
         val fm = badgeTextPaint.fontMetrics
         canvas.drawText(text, cx, pillTop + pillH / 2f - (fm.ascent + fm.descent) / 2f, badgeTextPaint)
 
@@ -818,15 +838,11 @@ internal class SensorTrendChartView(
                 val maxT = points.last().timeSec
                 val minT = min(points.first().timeSec, maxT - 3600L)
                 val targetT = minT + (frac * (maxT - minT)).toLong()
-                var bestIdx = 0
-                var bestDist = Long.MAX_VALUE
-                for (i in points.indices) {
-                    val dist = abs(points[i].timeSec - targetT)
-                    if (dist < bestDist) {
-                        bestDist = dist
-                        bestIdx = i
-                    }
-                }
+                // setData sorts by timestamp. Prefer the earlier sample on ties.
+                val found = points.binarySearchBy(targetT) { it.timeSec }
+                val right = if (found >= 0) found else (-found - 1).coerceAtMost(points.lastIndex)
+                val bestIdx = if (right > 0 && targetT - points[right - 1].timeSec <= points[right].timeSec - targetT)
+                    right - 1 else right
                 if (bestIdx != scrubIndex) {
                     scrubIndex = bestIdx
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

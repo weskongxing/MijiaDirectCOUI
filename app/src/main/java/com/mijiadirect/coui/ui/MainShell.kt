@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -204,21 +206,21 @@ private fun HomeTabsHost(
                             onClick = { onSelectTab(0) },
                             icon = COUIIcons.Home,
                             selectedIcon = COUIIcons.Home,
-                            label = "设备",
+                            label = msg(R.string.ui_devices),
                         )
                         FloatingNavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { onSelectTab(1) },
                             icon = COUIIcons.GridView,
                             selectedIcon = COUIIcons.GridViewFill,
-                            label = "控制中心",
+                            label = msg(R.string.ui_control_center),
                         )
                         FloatingNavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { onSelectTab(2) },
                             icon = COUIIcons.Settings,
                             selectedIcon = COUIIcons.SettingsFill,
-                            label = "设置",
+                            label = msg(R.string.ui_settings),
                         )
                     }
                 }

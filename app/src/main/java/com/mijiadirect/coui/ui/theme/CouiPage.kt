@@ -1,7 +1,10 @@
 @file:OptIn(ExperimentalScrollBarApi::class)
 
+
 package com.mijiadirect.coui.ui.theme
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -283,7 +286,7 @@ fun CouiPageTopBar(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = COUIIcons.Back,
-                    contentDescription = "返回",
+                    contentDescription = msg(R.string.ui_back),
                     tint = colors.labelPrimary,
                 )
             }

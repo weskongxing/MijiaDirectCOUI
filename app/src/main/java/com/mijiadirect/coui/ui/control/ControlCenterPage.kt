@@ -1,5 +1,7 @@
 package com.mijiadirect.coui.ui.control
 
+import com.mijiadirect.coui.R
+import com.mijiadirect.coui.msg
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -76,7 +78,7 @@ fun ControlCenterPage(
     }
 
     CouiPage(
-        title = "控制中心",
+        title = msg(R.string.ui_control_center),
         modifier = modifier,
         subtitle = "",
         topBarStyle = CouiTopBarStyle.SettingsHome,
@@ -93,13 +95,13 @@ fun ControlCenterPage(
     ) {
         // 1. Master Switch & SystemUI QS Control Center
         item(key = "qs_section") {
-            PreferenceCategory(title = "控制中心与面板")
+            PreferenceCategory(title = msg(R.string.ui_control_center_and_panel))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         SwitchPreference(
-                            title = "启用模块",
-                            summary = "关闭后暂停系统联动与拦截",
+                            title = msg(R.string.ui_enable_module),
+                            summary = msg(R.string.ui_turn_off_to_pause_system_integration),
                             checked = masterEnabled,
                             onCheckedChange = {
                                 MijiaStore.setMasterEnabled(context, it)
@@ -108,9 +110,9 @@ fun ControlCenterPage(
                         )
                     }
                     item {
-                        val modeItems = listOf("仅悬浮面板", "融合控制卡片")
+                        val modeItems = listOf(msg(R.string.ui_floating_panel_only), msg(R.string.ui_integrated_card))
                         OverlayDropdownPreference(
-                            title = "交互模式",
+                            title = msg(R.string.ui_interaction_mode),
                             items = modeItems,
                             selectedIndex = if (qsMode == "sysui_card") 1 else 0,
                             onSelectedIndexChange = { idx ->
@@ -122,8 +124,8 @@ fun ControlCenterPage(
                     if (qsMode == "sysui_card") {
                         item {
                             OverlayDropdownPreference(
-                                title = "卡片布局",
-                                items = listOf("自动行数", "单行图标", "双行图标"),
+                                title = msg(R.string.ui_card_layout),
+                                items = listOf(msg(R.string.ui_automatic), msg(R.string.ui_one_row), msg(R.string.ui_two_rows)),
                                 selectedIndex = when (remember(rev) { MijiaStore.getCardStyle(context) }) {
                                     "compact" -> 1
                                     "double" -> 2
@@ -138,14 +140,14 @@ fun ControlCenterPage(
                     }
                     item {
                         ArrowPreference(
-                            title = "快捷磁贴管理",
-                            summary = "设备 $boundDeviceTiles · 场景 $boundSceneTiles",
+                            title = msg(R.string.ui_manage_quick_tiles),
+                            summary = msg(R.string.ui_devices_scenes, boundDeviceTiles, boundSceneTiles),
                             onClick = onOpenTileManager,
                         )
                     }
                     item {
                         ArrowPreference(
-                            title = "预览悬浮面板",
+                            title = msg(R.string.ui_preview_panel),
                             onClick = { preview = true },
                         )
                     }
@@ -155,13 +157,13 @@ fun ControlCenterPage(
 
         // 2. ColorOS DeviceSpace Integration
         item(key = "devicespace_section") {
-            PreferenceCategory(title = "设备空间")
+            PreferenceCategory(title = msg(R.string.ui_device_space))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         SwitchPreference(
-                            title = "设备空间首页卡片",
-                            summary = "在设备空间中展示并控制米家设备",
+                            title = msg(R.string.ui_device_space_home_card),
+                            summary = msg(R.string.ui_show_and_control_xiaomi_home_devices),
                             checked = dsHome,
                             onCheckedChange = {
                                 MijiaStore.setDeviceSpaceHomeEnabled(context, it)
@@ -171,8 +173,8 @@ fun ControlCenterPage(
                     }
                     item {
                         SwitchPreference(
-                            title = "控制中心我的设备",
-                            summary = "将米家设备融入下拉设备面板",
+                            title = msg(R.string.ui_my_devices),
+                            summary = msg(R.string.ui_show_devices_in_the_pull_down_panel),
                             checked = dsQs,
                             onCheckedChange = {
                                 MijiaStore.setDeviceSpaceQsEnabled(context, it)
@@ -182,7 +184,7 @@ fun ControlCenterPage(
                     }
                     item {
                         SwitchPreference(
-                            title = "米家设备置顶显示",
+                            title = msg(R.string.ui_pin_xiaomi_devices_first),
                             checked = dsPrepend,
                             onCheckedChange = {
                                 MijiaStore.setDeviceSpacePrepend(context, it)
@@ -192,8 +194,8 @@ fun ControlCenterPage(
                     }
                     item {
                         SwitchPreference(
-                            title = "显示全部设备",
-                            summary = "关闭后仅显示常用收藏设备",
+                            title = msg(R.string.ui_show_all_devices),
+                            summary = msg(R.string.ui_turn_off_to_show_favorites_only),
                             checked = dsShowAll,
                             onCheckedChange = {
                                 MijiaStore.setDeviceSpaceShowAll(context, it)
@@ -203,7 +205,7 @@ fun ControlCenterPage(
                     }
                     item {
                         ArrowPreference(
-                            title = "打开设备空间",
+                            title = msg(R.string.ui_open_device_space),
                             onClick = {
                                 val tok = MijiaDirectProvider.issueOpenDeviceSpaceToken()
                                 runCatching {
@@ -216,7 +218,7 @@ fun ControlCenterPage(
                                         object : android.content.BroadcastReceiver() {
                                             override fun onReceive(c: android.content.Context?, i: Intent?) {
                                                 if (resultCode != android.app.Activity.RESULT_OK) {
-                                                    scope.launch { snackbarHostState.showSnackbar("请先在 LSPosed 启用系统界面作用域并重启系统界面") }
+                                                    scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_enable_system_ui_in_lsposed_and_restart_system_ui_)) }
                                                 }
                                             }
                                         },
@@ -235,13 +237,13 @@ fun ControlCenterPage(
 
         // 3. Breeno Voice Direct Control
         item(key = "breeno_section") {
-            PreferenceCategory(title = "小布语音")
+            PreferenceCategory(title = msg(R.string.ui_breeno))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         SwitchPreference(
-                            title = "小布语音直控",
-                            summary = "直接用小布控制米家设备与场景",
+                            title = msg(R.string.ui_breeno_voice_control),
+                            summary = msg(R.string.ui_control_devices_and_scenes_with_breeno),
                             checked = breenoDirect,
                             onCheckedChange = {
                                 MijiaStore.setBreenoDirectEnabled(context, it)
@@ -255,17 +257,17 @@ fun ControlCenterPage(
 
         // 4. 24/7 Home Automation Entry
         item(key = "homeauto_section") {
-            PreferenceCategory(title = "居家自动化")
+            PreferenceCategory(title = msg(R.string.ui_home_automation))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         val stateLabel = if (homeAutoCfg.enabled) {
-                            "${if (homeAutoRt.atHome) "在家" else "离家"} · ${homeAutoCfg.rules.count { it.enabled }} 条规则"
+                            "${if (homeAutoRt.atHome) msg(R.string.ui_home) else msg(R.string.ui_away)} · ${homeAutoCfg.rules.count { it.enabled }} · ${msg(R.string.ui_automation_311)}"
                         } else {
-                            "未开启"
+                            msg(R.string.ui_disabled)
                         }
                         ArrowPreference(
-                            title = "在离家联动与时段规则",
+                            title = msg(R.string.ui_presence_and_schedule_rules),
                             summary = stateLabel,
                             onClick = onOpenHomeAuto,
                         )
@@ -276,13 +278,13 @@ fun ControlCenterPage(
 
         // 5. Official MiHome Hidden Features
         item(key = "mihome_section") {
-            PreferenceCategory(title = "米家扩展")
+            PreferenceCategory(title = msg(R.string.ui_xiaomi_home_extras))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
                         SwitchPreference(
-                            title = "解锁米家控制中心",
-                            summary = "开启官方米家控制中心入口",
+                            title = msg(R.string.ui_unlock_xiaomi_home_control_center),
+                            summary = msg(R.string.ui_show_the_official_control_center_entry),
                             checked = unlockOfficial,
                             onCheckedChange = {
                                 MijiaStore.setUnlockOfficialMijia(context, it)
@@ -292,7 +294,7 @@ fun ControlCenterPage(
                     }
                     item {
                         ArrowPreference(
-                            title = "米家控制中心编辑器",
+                            title = msg(R.string.ui_control_center_editor),
                             onClick = {
                                 val error = openControlEditor(context)
                                 if (error != null) scope.launch { snackbarHostState.showSnackbar(error) }
@@ -301,7 +303,7 @@ fun ControlCenterPage(
                     }
                     item {
                         ArrowPreference(
-                            title = "以平板模式打开米家",
+                            title = msg(R.string.ui_open_xiaomi_home_in_tablet_mode),
                             onClick = {
                                 val ok = runCatching {
                                     context.startActivity(
@@ -314,7 +316,7 @@ fun ControlCenterPage(
                                     )
                                     true
                                 }.getOrDefault(false)
-                                if (!ok) scope.launch { snackbarHostState.showSnackbar("当前米家版本不支持或未安装") }
+                                if (!ok) scope.launch { snackbarHostState.showSnackbar(msg(R.string.ui_xiaomi_home_is_missing_or_incompatible)) }
                             },
                         )
                     }
@@ -325,7 +327,7 @@ fun ControlCenterPage(
 }
 
 private fun openControlEditor(context: android.content.Context): String? {
-    if (!MijiaStore.isUnlockOfficialMijia(context)) return "请先开启「解锁米家控制中心」"
+    if (!MijiaStore.isUnlockOfficialMijia(context)) return msg(R.string.ui_unlock_xiaomi_home_control_center_first)
     val pkg = "com.xiaomi.smarthome"
     for (path in listOf("control.edit", "device.controlcenter")) {
         val intent = Intent().setClassName(pkg, "$pkg.$path.EditControlCenterActivity")
@@ -335,8 +337,8 @@ private fun openControlEditor(context: android.content.Context): String? {
         } catch (_: android.content.ActivityNotFoundException) {
             continue
         } catch (_: SecurityException) {
-            return "米家限制了编辑器的外部访问"
+            return msg(R.string.ui_xiaomi_home_blocked_access_to_the_editor)
         }
     }
-    return "未找到控制中心编辑器，请检查米家是否已安装或版本是否支持"
+    return msg(R.string.ui_editor_unavailable_check_your_xiaomi_home_version)
 }
