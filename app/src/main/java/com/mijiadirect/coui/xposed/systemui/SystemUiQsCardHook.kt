@@ -1,21 +1,22 @@
 package com.mijiadirect.coui.xposed.systemui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
+import java.lang.ref.WeakReference
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.mijiadirect.coui.ipc.ProviderContract
@@ -23,8 +24,7 @@ import com.mijiadirect.coui.xposed.HostProviderBridge
 import com.mijiadirect.coui.xposed.ReflectCache
 import com.mijiadirect.coui.xposed.XposedHookHelper
 import org.json.JSONArray
-import java.lang.ref.WeakReference
-import java.util.concurrent.Executors
+import com.mijiadirect.coui.core.idleWorkers
 import java.util.concurrent.atomic.AtomicBoolean
 
 object SystemUiQsCardHook {
@@ -32,397 +32,445 @@ object SystemUiQsCardHook {
 
     private val installed = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "MijiaQsCardWorker").apply { isDaemon = true }
-    }
+    private val worker = idleWorkers("MijiaQsCardWorker")
 
-    @Volatile
-    private var pluginEnabled = false
+    private const val QS = "com.oplus.systemui.plugins.qs"
+    private var component = WeakReference<Any>(null)
+    private var reserved = 0
+    private var requested = 0
+    private var mode = "auto"
+    private var glassParams: Any? = null
+    private val icons = android.util.LruCache<String, Bitmap>(32)
+    @Volatile private var enabled = false
+    private var devices = emptyList<CardDevice>()
+    @Volatile private var screenOff = false
+    private var busy = false
+    private var again = false
 
-    @Volatile
-    private var cardStyle = "horizontal"
 
-    @Volatile
-    private var frostedBg = true
+    private data class CardDevice(val did: String, val name: String, val status: String,
+                                  val active: Boolean, val togglable: Boolean, val icon: String)
 
-    @Volatile
-    private var exitEditCooldownUntilMs = 0L
-
-    @Volatile
-    private var lastFetchMs = 0L
-
-    @Volatile
-    private var rootViewRef: WeakReference<FrameLayout>? = null
-
-    @Volatile
-    private var cellAreaProviderRef: WeakReference<Any>? = null
-
-    private data class CardDevice(
-        val did: String,
-        val name: String,
-        val room: String,
-        val online: Boolean,
-        val powerOn: Boolean,
-        val isCamera: Boolean,
-        val hasPower: Boolean,
-        val sensorOnly: Boolean,
-        val summary: String,
-    )
-
-    @Volatile
-    private var cachedDevices: List<CardDevice> = emptyList()
-
+    private fun field(obj: Any?, key: String) = ReflectCache.getFieldQuiet(obj, key)
     fun install(context: Context, cl: ClassLoader, initialFuseBundle: Bundle?) {
         if (!installed.compareAndSet(false, true)) return
-        if (initialFuseBundle != null) {
-            pluginEnabled = initialFuseBundle.getBoolean("pluginEnabled", false)
-            cardStyle = initialFuseBundle.getString("cardStyle", "horizontal")
-            frostedBg = initialFuseBundle.getBoolean("frostedBg", true)
-        }
-
-        // 1. CellCalculatorManager.allocateCellSpace(int, boolean) -> reserve 88dp row in portrait when card active
-        ReflectCache.findClassOrNull("com.oplus.systemui.plugins.qs.CellCalculatorManager", cl)?.let { calcCls ->
-            ReflectCache.findMethod(calcCls, "allocateCellSpace", Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!)?.let { m ->
-                XposedHookHelper.hookBefore(m) { chain ->
-                    ReflectCache.getFieldQuiet(chain.thisObject, "cellAreaProvider")?.let {
-                        cellAreaProviderRef = WeakReference(it)
-                    }
-                    val isLandscape = chain.args[1] as? Boolean ?: false
-                    if (pluginEnabled && !SystemUiHook.isQsInEditMode && !isLandscape) {
-                        val heightPx = chain.args[0] as? Int ?: 0
-                        val rowReservePx = dp(context, 88)
-                        if (heightPx > rowReservePx * 3) {
-                            val newArgs = chain.args.toTypedArray()
-                            newArgs[0] = heightPx - rowReservePx
-                            return@hookBefore XposedHookHelper.BeforeAction.ProceedWithArgs(newArgs)
-                        }
-                    }
-                    XposedHookHelper.BeforeAction.Proceed
+        enabled = initialFuseBundle?.getBoolean("pluginEnabled") == true
+        context.registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: android.content.Intent) {
+                screenOff = intent.action == android.content.Intent.ACTION_SCREEN_OFF
+                renderAll()
+                if (screenOff) mainHandler.removeCallbacks(refresh)
+            }
+        }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF).apply {
+            addAction(android.content.Intent.ACTION_USER_PRESENT)
+            addAction(android.content.Intent.ACTION_SCREEN_ON)
+        }, Context.RECEIVER_NOT_EXPORTED)
+        context.registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: android.content.Intent) {
+                if (intent.data?.schemeSpecificPart != ProviderContract.MODULE_PACKAGE) return
+                if (intent.action == android.content.Intent.ACTION_PACKAGE_REMOVED) {
+                    if (intent.getBooleanExtra(android.content.Intent.EXTRA_REPLACING, false)) return
+                    packageGeneration++
+                    enabled = false
+                    devices = emptyList()
+                    icons.evictAll()
+                    renderAll()
+                } else triggerRefresh()
+            }
+        }, android.content.IntentFilter(android.content.Intent.ACTION_PACKAGE_REMOVED).apply {
+            addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+            addDataScheme("package")
+        }, Context.RECEIVER_NOT_EXPORTED)
+        val config = ReflectCache.findClassOrNull("$QS.CellAreaConfig", cl) ?: return
+        val calculator = ReflectCache.findClassOrNull("$QS.CellCalculatorManager", cl) ?: return
+        val gap = ReflectCache.findMethod(config, "getC4Height") ?: return
+        val allocate = ReflectCache.findMethod(calculator, "allocateCellSpace",
+            Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!) ?: return
+        // C4 is ColorOS's gap between the two grids. Account for the extra pixels
+        // before SystemUI computes the number of rows per page.
+        XposedHookHelper.hookAfter(gap) { chain, original ->
+            if (chain.thisObject === areaConfig()) (original as Int) + reserved else original
+        } ?: return
+        XposedHookHelper.hookBefore(allocate) { chain ->
+            val available = chain.args[0] as Int
+            reserved = if (chain.args[1] == false && !SystemUiHook.isQsInEditMode &&
+                areaConfig() != null && available - requested >= dp(context, 92)) requested else 0
+            if (reserved == 0) XposedHookHelper.BeforeAction.Proceed
+            else XposedHookHelper.BeforeAction.ProceedWithArgs(arrayOf(available - reserved, false))
+        } ?: return
+        val glass = ReflectCache.findClassOrNull("com.oplus.systemui.qs.base.res.drawable.FluidGlassTileDrawable", cl)
+        glassParams = glass?.let { ReflectCache.getStaticFieldQuiet(it, "QS_TILE_STROKE_PARAMS") }
+        ReflectCache.findClassOrNull("$QS.OplusQSRootViewComponent", cl)?.let { cls ->
+            XposedHookHelper.hookAllMethods(cls, "onViewAttached") { chain ->
+                val result = chain.proceed()
+                component = WeakReference(chain.thisObject)
+                requested = 0
+                reserved = 0
+                container()?.post { renderAll(); triggerRefresh() }
+                result
+            }
+            for (name in listOf("enterEditMode", "enterAddingMode", "exitEditMode", "setQsVisible")) {
+                XposedHookHelper.hookAllMethods(cls, name) { chain ->
+                    val result = chain.proceed()
+                    if (component.get() == null) component = WeakReference(chain.thisObject)
+                    if (name != "setQsVisible") setEditing(name != "exitEditMode")
+                    else if (chain.args.firstOrNull() != false) mainHandler.post { renderAll(); triggerRefresh() }
+                    result
                 }
             }
         }
-
-        // 2. OplusQSRootView
-        ReflectCache.findClassOrNull("com.oplus.systemui.plugins.qs.OplusQSRootView", cl)?.let { rootCls ->
-            for (mName in listOf("onFinishInflate", "onConfigurationChanged")) {
-                XposedHookHelper.hookAllMethods(rootCls, mName) { chain ->
-                    val res = chain.proceed()
-                    val fl = chain.thisObject as? FrameLayout
-                    if (fl != null) {
-                        rootViewRef = WeakReference(fl)
-                        mainHandler.post { syncCardInRoot(fl, forceFetch = true) }
-                    }
-                    res
-                }
-            }
-            ReflectCache.findMethod(rootCls, "setAlpha", Float::class.javaPrimitiveType!!)?.let { m ->
-                XposedHookHelper.hookAfter(m) { chain, res ->
-                    val alpha = chain.args[0] as? Float ?: 1f
-                    val fl = chain.thisObject as? FrameLayout
-                    val card = fl?.findViewWithTag<View>(CARD_TAG)
-                    if (card != null) {
-                        if (alpha <= 0.08f) {
-                            card.visibility = View.GONE
-                        } else if (pluginEnabled && !SystemUiHook.isQsInEditMode && SystemClock.elapsedRealtime() >= exitEditCooldownUntilMs) {
-                            card.visibility = View.VISIBLE
-                            card.alpha = alpha
-                            if (alpha >= 0.96f && SystemClock.elapsedRealtime() - lastFetchMs > 4_500L) {
-                                mainHandler.postDelayed({ fl.let { syncCardInRoot(it, forceFetch = true) } }, 260L)
-                            }
-                        }
-                    }
-                    res
-                }
-            }
-        }
-
-        // 3. OplusQSRootViewComponent edit mode / visibility / resource hooks
-        ReflectCache.findClassOrNull("com.oplus.systemui.plugins.qs.OplusQSRootViewComponent", cl)?.let { compCls ->
-            XposedHookHelper.hookAllMethods(compCls, "enterEditMode") { chain ->
-                onEditModeChanged(true)
-                chain.proceed()
-            }
-            XposedHookHelper.hookAllMethods(compCls, "enterAddingMode") { chain ->
-                onEditModeChanged(true)
-                chain.proceed()
-            }
-            XposedHookHelper.hookAllMethods(compCls, "exitEditMode") { chain ->
-                val res = chain.proceed()
-                onEditModeChanged(false)
-                res
-            }
-            for (mName in listOf("setQsVisible", "setListening", "onViewAttached", "updateResource")) {
-                XposedHookHelper.hookAllMethods(compCls, mName) { chain ->
-                    val res = chain.proceed()
-                    rootViewRef?.get()?.let { fl ->
-                        mainHandler.postDelayed({ syncCardInRoot(fl, forceFetch = mName == "setQsVisible") }, 80L)
-                    }
-                    res
-                }
-            }
-        }
-
-        // 4. CellAreaProvider.setEditMode
-        ReflectCache.findClassOrNull("com.oplus.systemui.plugins.qs.CellAreaProvider", cl)?.let { capCls ->
-            XposedHookHelper.hookAllMethods(capCls, "setEditMode") { chain ->
-                val editing = chain.args.firstOrNull() as? Boolean ?: false
-                onEditModeChanged(editing)
+        ReflectCache.findClassOrNull("com.oplus.systemui.plugins.qs.CellAreaProvider", cl)?.let { cls ->
+            XposedHookHelper.hookAllMethods(cls, "setEditMode") { chain ->
+                setEditing(chain.args.firstOrNull() == true)
                 chain.proceed()
             }
         }
-
-        XposedHookHelper.logInfo("SysUiQsCard", "Installed SystemUI QS plugin card hooks")
     }
 
-    private fun onEditModeChanged(editing: Boolean) {
+    private fun setEditing(editing: Boolean) {
         SystemUiHook.isQsInEditMode = editing
-        val fl = rootViewRef?.get()
-        if (editing) {
+        mainHandler.post { renderAll() }
+    }
+
+    private fun container() = field(component.get(), "panelContainer") as? ViewGroup
+    private fun provider() = field(component.get(), "cellAreaProvider")
+    private fun areaConfig() = field(provider(), "cellAreaConfig")
+
+    private var packageGeneration = 0
+    private var retry = false
+    private val refresh = Runnable {
+        val ctx = container()?.context ?: return@Runnable
+        if (screenOff) return@Runnable
+        if (busy) { again = true; return@Runnable }
+        val generation = packageGeneration
+        busy = true
+        worker.execute {
+            val bundle = runCatching { HostProviderBridge.callFromSysUiWithTileWake(
+                ctx, ProviderContract.METHOD_GET_FAVORITE_DEVICES, null, null) }.getOrNull()
+            // Only a complete provider reply can replace the last unlocked snapshot.
+            val snapshot = bundle?.takeIf { it.getBoolean("ok") && it.containsKey("pluginEnabled") &&
+                it.containsKey("authorized") }?.getString("devicesJson")?.let { parse(it) }
             mainHandler.post {
-                fl?.findViewWithTag<View>(CARD_TAG)?.let {
-                    it.alpha = 0f
-                    it.visibility = View.GONE
+                busy = false
+                if (generation == packageGeneration && bundle != null && snapshot != null) {
+                    retry = false
+                    val nextMode = bundle.getString("cardStyle").orEmpty()
+                    val changed = mode != nextMode || snapshot != devices
+                    mode = nextMode
+                    enabled = bundle.getBoolean("pluginEnabled") && bundle.getBoolean("authorized")
+                    val remove = !enabled && devices.isNotEmpty()
+                    devices = if (enabled) snapshot else emptyList()
+                    if (changed || remove) renderAll()
+                } else if (generation == packageGeneration && !retry && !screenOff) {
+                    retry = true
+                    mainHandler.postDelayed({ triggerRefresh() }, 1500)
                 }
-                cellAreaProviderRef?.get()?.let { ReflectCache.invokeQuiet(it, "updateCellAreaConfig") }
+                if (again) { again = false; triggerRefresh() }
             }
-        } else {
-            exitEditCooldownUntilMs = SystemClock.elapsedRealtime() + 400L
-            mainHandler.postDelayed({
-                if (!SystemUiHook.isQsInEditMode) {
-                    fl?.let { syncCardInRoot(it, forceFetch = true) }
+            if (snapshot == null || !bundle.getBoolean("pluginEnabled") ||
+                !bundle.getBoolean("authorized")) return@execute
+            var loaded = false
+            for (url in snapshot.map { it.icon }.distinct()) {
+                if (screenOff) break
+                if (url.isBlank() || icons.get(url) != null) continue
+                runCatching {
+                    val png = HostProviderBridge.callProvider(ctx, ProviderContract.METHOD_GET_DEVICE_ICON,
+                        url, Bundle().apply { putString("url", url) })?.getByteArray("png") ?: return@runCatching
+                    val icon = BitmapFactory.decodeByteArray(png, 0, png.size) ?: return@runCatching
+                    icons.put(url, icon)
+                    loaded = true
                 }
-            }, 400L)
+            }
+            if (loaded) mainHandler.post { renderAll() }
         }
     }
 
     fun triggerRefresh() {
-        rootViewRef?.get()?.let { fl -> mainHandler.post { syncCardInRoot(fl, forceFetch = true) } }
+        mainHandler.removeCallbacks(refresh)
+        mainHandler.postDelayed(refresh, 100)
     }
 
-    private fun syncCardInRoot(root: FrameLayout, forceFetch: Boolean) {
-        val ctx = root.context
-        if (forceFetch || SystemClock.elapsedRealtime() - lastFetchMs > 5_000L) {
-            lastFetchMs = SystemClock.elapsedRealtime()
-            worker.execute {
-                val b = HostProviderBridge.callFromSysUiWithTileWake(ctx, ProviderContract.METHOD_GET_FAVORITE_DEVICES, null, null)
-                    ?: return@execute
-                pluginEnabled = b.getBoolean("pluginEnabled", false)
-                cardStyle = b.getString("cardStyle", "horizontal")
-                frostedBg = b.getBoolean("frostedBg", true)
-                cachedDevices = parseCardDevices(b.getString("devicesJson"))
-                mainHandler.post { renderCard(root) }
-            }
-        } else {
-            renderCard(root)
-        }
-    }
-
-    private fun renderCard(root: FrameLayout) {
-        val existing = root.findViewWithTag<View>(CARD_TAG)
-        val isLandscape = root.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (!pluginEnabled || SystemUiHook.isQsInEditMode || isLandscape || cachedDevices.isEmpty()) {
-            existing?.visibility = View.GONE
-            return
-        }
-        val ctx = root.context
-        val isDark = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val card = (existing as? LinearLayout) ?: LinearLayout(ctx).apply {
-            tag = CARD_TAG
-            orientation = LinearLayout.VERTICAL
-            val lp = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM,
-            ).apply {
-                leftMargin = dp(ctx, 16)
-                rightMargin = dp(ctx, 16)
-                bottomMargin = dp(ctx, 18)
-            }
-            root.addView(this, lp)
-        }
-
-        card.visibility = View.VISIBLE
-        card.removeAllViews()
-        card.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
-        card.background = GradientDrawable().apply {
-            cornerRadius = dp(ctx, 22).toFloat()
-            val bgColor = when {
-                isDark && frostedBg -> Color.argb(176, 36, 39, 46)
-                isDark -> Color.rgb(38, 40, 46)
-                frostedBg -> Color.argb(198, 248, 250, 252)
-                else -> Color.WHITE
-            }
-            setColor(bgColor)
-            setStroke(dp(ctx, 1), if (isDark) Color.argb(38, 255, 255, 255) else Color.argb(24, 0, 0, 0))
-        }
-
-        val textPrimary = if (isDark) Color.WHITE else Color.rgb(24, 26, 30)
-        val textSecondary = if (isDark) Color.argb(175, 255, 255, 255) else Color.argb(150, 0, 0, 0)
-
-        // Header row
-        val header = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(TextView(ctx).apply {
-            text = "米家直连"
-            setTextColor(textPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            paint.isFakeBoldText = true
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(TextView(ctx).apply {
-            text = "悬浮面板 ↗"
-            setTextColor(Color.parseColor("#2AD181"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(ctx, 999).toFloat()
-                setColor(Color.argb(32, 42, 209, 129))
-            }
-            setOnClickListener { SystemUiHook.collapseControlCenterAndLaunchOverlay(ctx, null) }
-        })
-        card.addView(header)
-
-        // Device chips (horizontal scroll strip or 2x2 grid)
-        val topDevices = cachedDevices.take(if (cardStyle == "grid") 4 else 10)
-        if (cardStyle == "grid") {
-            val rows = topDevices.chunked(2)
-            rows.forEach { pair ->
-                val rowView = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, dp(ctx, 8), 0, 0)
-                }
-                pair.forEachIndexed { idx, d ->
-                    val tile = buildDeviceChipView(ctx, d, isDark, textPrimary, textSecondary)
-                    rowView.addView(
-                        tile,
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            if (idx == 0) rightMargin = dp(ctx, 8)
-                        },
-                    )
-                }
-                if (pair.size == 1) {
-                    rowView.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-                }
-                card.addView(rowView)
-            }
-        } else {
-            val hsv = object : HorizontalScrollView(ctx) {
-                override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-                    if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        ReflectCache.invokeQuiet(root, "setDisallowChildIntercept", false)
-                    }
-                    return super.dispatchTouchEvent(ev)
-                }
-            }.apply {
-                isHorizontalScrollBarEnabled = false
-                setPadding(0, dp(ctx, 8), 0, 0)
-            }
-            val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            topDevices.forEach { d ->
-                val chip = buildDeviceChipView(ctx, d, isDark, textPrimary, textSecondary)
-                strip.addView(
-                    chip,
-                    LinearLayout.LayoutParams(dp(ctx, 118), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        rightMargin = dp(ctx, 8)
-                    },
-                )
-            }
-            hsv.addView(strip)
-            card.addView(hsv)
-        }
-    }
-
-    private fun buildDeviceChipView(
-        ctx: Context,
-        d: CardDevice,
-        isDark: Boolean,
-        textPrimary: Int,
-        textSecondary: Int,
-    ): View {
-        val active = d.online && (!d.hasPower || d.powerOn)
-        val chip = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(ctx, 16).toFloat()
-                setColor(
-                    when {
-                        active -> Color.argb(if (isDark) 58 else 36, 42, 209, 129)
-                        isDark -> Color.argb(30, 255, 255, 255)
-                        else -> Color.argb(18, 0, 0, 0)
-                    },
-                )
-            }
-        }
-        chip.addView(TextView(ctx).apply {
-            text = d.name
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(textPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            paint.isFakeBoldText = active
-        })
-        chip.addView(TextView(ctx).apply {
-            text = when {
-                !d.online -> "离线"
-                d.sensorOnly -> d.summary.ifBlank { "监测中" }
-                !d.hasPower -> "在线就绪"
-                d.isCamera -> if (d.powerOn) "监控中" else "休眠"
-                d.powerOn -> "已开启"
-                else -> "已关闭"
-            }
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(if (active) Color.parseColor("#2AD181") else textSecondary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        })
-        chip.setOnClickListener {
-            if (!d.online || !d.hasPower || d.isCamera || d.sensorOnly) {
-                SystemUiHook.collapseControlCenterAndLaunchOverlay(ctx, d.did)
-            } else {
-                worker.execute {
-                    val res = HostProviderBridge.callFromSysUiWithTileWake(
-                        ctx,
-                        ProviderContract.METHOD_TOGGLE_DEVICE,
-                        d.did,
-                        Bundle().apply { putString("did", d.did) },
-                    )
-                    if (res?.getBoolean("ok", false) == true) {
-                        val newOn = res.getBoolean("newOn", !d.powerOn)
-                        cachedDevices = cachedDevices.map { if (it.did == d.did) it.copy(powerOn = newOn) else it }
-                        rootViewRef?.get()?.let { fl -> mainHandler.post { renderCard(fl) } }
-                    }
-                }
-            }
-        }
-        chip.setOnLongClickListener {
-            SystemUiHook.collapseControlCenterAndLaunchOverlay(ctx, d.did)
-            true
-        }
-        return chip
-    }
-
-    private fun parseCardDevices(raw: String?): List<CardDevice> = runCatching {
+    private fun parse(raw: String?) = runCatching {
         val arr = JSONArray(raw ?: "[]")
         List(arr.length()) { i ->
             val o = arr.getJSONObject(i)
-            CardDevice(
-                did = o.optString("did"),
-                name = o.optString("name"),
-                room = o.optString("roomName"),
-                online = o.optBoolean("online", false),
-                powerOn = o.optBoolean("powerOn", false),
-                isCamera = o.optBoolean("isCamera", false),
-                hasPower = o.optBoolean("hasPowerSwitch", false),
-                sensorOnly = o.optBoolean("sensorOnly", false),
-                summary = o.optString("sensorSummary"),
-            )
+            val online = o.optBoolean("online")
+            val known = o.optBoolean("knownPowerState")
+            val on = o.optBoolean("powerOn")
+            val sensor = o.optBoolean("sensorOnly")
+            val status = when {
+                !online -> "离线"
+                sensor -> o.optString("sensorSummary").ifBlank { "在线" }
+                !known -> "在线"
+                on -> "已开启"
+                else -> "已关闭"
+            }
+            CardDevice(o.getString("did"), o.getString("name"), status, online && (!known || on),
+                online && known && !sensor && !o.optBoolean("isCamera"), o.optString("icon"))
         }
-    }.getOrDefault(emptyList())
+    }.getOrNull()
 
-    private fun dp(ctx: Context, value: Int): Int =
-        (value * ctx.resources.displayMetrics.density).toInt()
+    private fun renderAll() {
+        runCatching { layoutPanel() }.onFailure { XposedHookHelper.logError("MijiaPanel", "Layout failed", it) }
+    }
+
+    private fun layoutPanel() {
+        val parent = container() ?: return
+        val top = field(component.get(), "personalContainerView") as? View ?: return
+        val lower = field(component.get(), "otherTilesContainerView") as? View ?: return
+        val ctx = parent.context
+        val portrait = ctx.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val rows = if (enabled && portrait && unlocked(ctx)) PanelTileLayout.rows(devices.size, mode) else 0
+        // Editing stretches the upper container. Measure a single 1x1 column
+        // instead of using that temporary height as the next grid size.
+        val pitch = (lower as? ViewGroup)?.getChildAt(0)?.width
+            ?.takeIf { it > 0 && it <= parent.width / 4 }
+            ?: (top.height / 4).takeIf { it > 0 }
+            ?: dp(ctx, 76)
+        val height = pitch * rows
+        val old = parent.findViewWithTag<View>(CARD_TAG)
+        if (height != requested || height != reserved) {
+            requested = height
+            ReflectCache.invokeQuiet(provider(), "updateCellAreaConfig")
+            // ColorOS may keep the same small-tile row count and skip applying
+            // the new constraints when only the strip height changes.
+            if (!SystemUiHook.isQsInEditMode && portrait) {
+                ReflectCache.invokeQuiet(component.get(), "updateResource", "MijiaPanel", false)
+            }
+        }
+        if (height == 0 || height != reserved || top.width == 0) {
+            if (old != null) parent.removeView(old)
+            return
+        }
+        val width = pitch * 4 - dp(ctx, 14)
+        val panel = old as? LinearLayout ?: LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = CARD_TAG
+            id = View.generateViewId()
+            followTiles(this, lower as ViewGroup)
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                v.visibility = if (v.top >= top.bottom && v.bottom <= lower.top) View.VISIBLE else View.INVISIBLE
+            }
+        }
+        val lp = parent.javaClass.classLoader.loadClass("androidx.constraintlayout.widget.ConstraintLayout\$LayoutParams")
+            .getConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .newInstance(width, height - dp(ctx, 14)) as ViewGroup.MarginLayoutParams
+        ReflectCache.setFieldQuiet(lp, "topToBottom", top.id)
+        ReflectCache.setFieldQuiet(lp, "leftToLeft", 0)
+        ReflectCache.setFieldQuiet(lp, "rightToRight", 0)
+        lp.topMargin = dp(ctx, 2)
+        if (old == null) parent.addView(panel, lp) else if (old.height != lp.height || old.width != width) old.layoutParams = lp
+        val previous = (panel.getChildAt(0) as? Pages)?.takeIf { it.count > 1 }?.page ?: 0
+        panel.removeAllViews()
+        glass(panel, if (rows == 1) 23 else 30)
+        val inset = dp(ctx, 6)
+        panel.setPadding(inset, inset, inset, inset)
+        val capacity = PanelTileLayout.capacity(devices.size, rows)
+        val pages = PanelTileLayout.pages(devices.size, rows)
+        val detailed = rows == 2 && capacity == 4
+        val w = width - 2 * inset
+        val scroller = Pages(ctx, w, pages, previous)
+        panel.addView(scroller, -1, -1)
+        val strip = LinearLayout(ctx)
+        scroller.addView(strip, -2, -1)
+        repeat(pages) { p ->
+            val page = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            strip.addView(page, w, -1)
+            val cols = if (detailed) 2 else minOf(4, devices.size + 1)
+            repeat(rows) { y ->
+                val line = LinearLayout(ctx)
+                page.addView(line, LinearLayout.LayoutParams(-1, 0, 1f))
+                repeat(cols) { col ->
+                    val index = p * capacity + y * cols + col
+                    val item = if (index > devices.size) View(ctx)
+                        else cell(ctx, devices.getOrNull(index), !detailed)
+                    line.addView(item, LinearLayout.LayoutParams(0, -1, 1f))
+                }
+            }
+        }
+    }
+
+    private class Pages(ctx: Context, val pitch: Int, val count: Int, initial: Int) :
+        android.widget.HorizontalScrollView(ctx) {
+        var page = initial.coerceIn(0, count - 1)
+        init {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = OVER_SCROLL_NEVER
+            post { scrollTo(page * pitch, 0) }
+        }
+        override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+            if (count > 1 && e.actionMasked == android.view.MotionEvent.ACTION_DOWN)
+                parent.requestDisallowInterceptTouchEvent(true)
+            return super.dispatchTouchEvent(e)
+        }
+        override fun fling(velocityX: Int) {
+            val target = page + velocityX.compareTo(0)
+            if (target in 0 until count) snap(target)
+        }
+        private fun snap(target: Int) {
+            page = target.coerceIn(0, count - 1)
+            smoothScrollTo(page * pitch, 0)
+        }
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            val before = page
+            val handled = super.onTouchEvent(e)
+            if (before == page && (e.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                    e.actionMasked == android.view.MotionEvent.ACTION_CANCEL))
+                snap((scrollX + pitch / 2) / pitch)
+            return handled
+        }
+    }
+
+    private fun followTiles(panel: View, grid: ViewGroup) {
+        val sync = android.view.ViewTreeObserver.OnPreDrawListener {
+            val tile = grid.getChildAt(0)
+            if (tile != null) {
+                val fade = tile.transitionAlpha
+                panel.alpha = if (grid.visibility == View.VISIBLE) grid.alpha * tile.alpha * fade else 0f
+                panel.translationY = grid.translationY + tile.translationY
+                panel.scaleX = tile.scaleX
+                panel.scaleY = tile.scaleY
+            }
+            true
+        }
+        panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnPreDrawListener(sync)
+            override fun onViewDetachedFromWindow(v: View) = v.viewTreeObserver.removeOnPreDrawListener(sync)
+        })
+    }
+
+    // Mask only the OEM highlight. Keep the content and glass fill opaque.
+    private class FadedEdge(private val edge: Drawable) : Drawable() {
+        private val mask = android.graphics.Paint().apply {
+            blendMode = android.graphics.BlendMode.DST_IN
+        }
+
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            edge.bounds = b
+            if (b.isEmpty) return
+            val ramp = intArrayOf(0, 0x16ffffff, 0x7fffffff, 0xe9ffffff.toInt(), -1,
+                -1, 0xe9ffffff.toInt(), 0x7fffffff, 0x16ffffff, 0)
+            mask.shader = android.graphics.LinearGradient(b.left.toFloat(), 0f, b.right.toFloat(), 0f,
+                ramp, floatArrayOf(0f,.04f,.10f,.16f,.20f,.80f,.84f,.90f,.96f,1f),
+                android.graphics.Shader.TileMode.CLAMP)
+        }
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            val save = canvas.saveLayerAlpha(0f, 0f, bounds.right.toFloat(), bounds.bottom.toFloat(), 155)
+            edge.draw(canvas)
+            canvas.drawRect(bounds, mask)
+            canvas.restoreToCount(save)
+        }
+
+        override fun setAlpha(alpha: Int) { edge.alpha = alpha; invalidateSelf() }
+        override fun setColorFilter(filter: android.graphics.ColorFilter?) { edge.colorFilter = filter; invalidateSelf() }
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    private fun glass(panel: View, radius: Int) {
+        val ctx = panel.context
+        val r = dp(ctx, radius).toFloat()
+        val fill = GradientDrawable().apply {
+            cornerRadius = r
+            setColor(0x1cffffff)
+        }
+        panel.background = fill
+        val edge = runCatching {
+            val params = glassParams ?: return@runCatching null
+            val type = panel.parent.javaClass.classLoader.loadClass("com.coui.appcompat.shadowedge.COUIShadowEdgeDrawable")
+            val drawable = type.getDeclaredConstructor().newInstance() as Drawable
+            fun set(method: String, vararg args: Any?) = ReflectCache.invokeQuiet(drawable, method, *args)
+            set("setEdgeEnable", true)
+            set("setShadowEnable", true)
+            set("setIsDarkMode", field(params, "isDarkMode"))
+            for (key in listOf("cornerType", "edgeStyle", "shadowStyle", "lineWidth", "lineAlpha", "lineAngle", "fadeWidthScale")) {
+                set("set" + key.replaceFirstChar { it.uppercase() }, field(params, key))
+            }
+            set("setFadeAlpha", field(params, "fadeAlphaIn"), field(params, "fadeAlphaOut"))
+            set("setCornerRadius", r)
+            set("setWeight", 1f)
+            drawable
+        }.getOrNull()
+        if (edge == null) fill.setStroke(2, 0x44ffffff)
+        panel.foreground = edge?.let { FadedEdge(it) }
+        panel.contentDescription = "米家直连"
+    }
+
+    private fun cell(ctx: Context, d: CardDevice?, small: Boolean): View {
+        val row = LinearLayout(ctx).apply {
+            gravity = if (small) Gravity.CENTER else Gravity.CENTER_VERTICAL
+            setPadding(dp(ctx, 4), 0, dp(ctx, 4), 0)
+            contentDescription = if (d == null) "全部设备" else d.name + "，" + d.status
+            setOnClickListener { open(ctx, d?.did) }
+            if (d != null) setOnLongClickListener { open(ctx, null); true }
+        }
+        val size = dp(ctx, if (small) 48 else 39)
+        val bitmap = d?.let { icons.get(it.icon) }
+        val icon = if (bitmap != null) ImageView(ctx).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = dp(ctx, 5)
+            setPadding(pad, pad, pad, pad)
+        } else label(ctx, if (d == null) "•••" else PanelTileLayout.label(d.name).take(1), 15f).apply {
+            gravity = Gravity.CENTER
+        }
+        icon.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (d?.togglable == true && d.active) 0x6645cd8c else 0x25ffffff)
+        }
+        if (d?.togglable == true) {
+            icon.contentDescription = "切换" + d.name
+            icon.setOnClickListener { toggle(ctx, d) }
+            icon.setOnLongClickListener { open(ctx, d.did); true }
+        }
+        row.addView(icon, size, size)
+        if (!small) {
+            val texts = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(ctx, 6), 0, 0, 0)
+                addView(label(ctx, d?.let { PanelTileLayout.label(it.name) } ?: "全部设备", 13f))
+                addView(label(ctx, d?.let { PanelTileLayout.reading(it.status) } ?: "打开面板 ↗", 11f).apply {
+                    setTextColor(if (d?.active == true && d.togglable) 0xff97fbc3.toInt() else 0xccffffff.toInt())
+                })
+            }
+            row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        return row
+    }
+
+    private fun label(ctx: Context, value: String, sp: Float) = TextView(ctx).apply {
+        text = value
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        setTextColor(Color.WHITE)
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
+        paint.isFakeBoldText = true
+    }
+
+    private fun unlocked(ctx: Context) = !screenOff && !SystemUiHook.isQsInEditMode &&
+        ctx.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == false
+
+    private fun open(ctx: Context, did: String?) {
+        if (unlocked(ctx)) SystemUiHook.collapseControlCenterAndLaunchOverlay(ctx, did)
+    }
+
+    private val pending = mutableSetOf<String>()
+    private fun toggle(ctx: Context, d: CardDevice) {
+        if (!unlocked(ctx) || d !in devices || !pending.add(d.did)) return
+        worker.execute {
+            val result = runCatching {
+                HostProviderBridge.callProvider(ctx, ProviderContract.METHOD_TOGGLE_DEVICE,
+                    d.did, Bundle().apply { putString("did", d.did); putBoolean("targetOn", !d.active) })
+            }.getOrNull()
+            mainHandler.post {
+                pending.remove(d.did)
+                if (result?.getBoolean("ok") != true && result?.getBoolean("safetyLocked") != true) {
+                    android.widget.Toast.makeText(ctx, "控制失败，请稍后重试", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                triggerRefresh()
+            }
+        }
+    }
+
+    private fun dp(ctx: Context, value: Int) = (value * ctx.resources.displayMetrics.density).toInt()
 }

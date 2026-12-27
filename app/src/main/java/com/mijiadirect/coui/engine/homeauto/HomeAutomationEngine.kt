@@ -234,9 +234,10 @@ object HomeAutomationEngine {
             val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
             val nowSec = cal.get(Calendar.HOUR_OF_DAY) * 3600 + cal.get(Calendar.MINUTE) * 60 + cal.get(Calendar.SECOND)
             for (r in activeRules) {
+                if (r.startMin == r.endMin) continue // Always active, no time boundary.
                 for (boundaryMin in listOf(r.startMin, r.endMin)) {
                     var deltaSec = boundaryMin * 60 - nowSec
-                    if (deltaSec <= 5) deltaSec += 86_400
+                    if (deltaSec <= 0) deltaSec += 86_400
                     best = minOf(best, deltaSec * 1000L)
                 }
             }

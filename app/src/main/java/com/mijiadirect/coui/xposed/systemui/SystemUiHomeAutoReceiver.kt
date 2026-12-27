@@ -23,7 +23,7 @@ import android.os.SystemClock
 import com.mijiadirect.coui.ipc.ProviderContract
 import com.mijiadirect.coui.xposed.HostProviderBridge
 import com.mijiadirect.coui.xposed.XposedHookHelper
-import java.util.concurrent.Executors
+import com.mijiadirect.coui.core.idleWorkers
 import java.util.concurrent.atomic.AtomicBoolean
 
 object SystemUiHomeAutoReceiver {
@@ -33,9 +33,7 @@ object SystemUiHomeAutoReceiver {
 
     private val registered = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "MijiaSysUiHomeAuto").apply { isDaemon = true }
-    }
+    private val worker = idleWorkers("MijiaSysUiHomeAuto")
 
     @Volatile
     private var wifiConnected = false
@@ -55,76 +53,83 @@ object SystemUiHomeAutoReceiver {
     @Volatile
     private var masterEnabled = false
 
-    @Volatile
-    private var hasTimeRules = false
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var locationListener: LocationListener? = null
 
-    @Volatile
-    private var pendingLeaveActive = false
-
+    // Configuration changes are broadcast explicitly. Keep no passive subscriptions
+    // while automation is off, and never request an active GPS fix.
     @SuppressLint("MissingPermission")
-    fun register(context: Context) {
-        val appCtx = context.applicationContext
-        if (!registered.compareAndSet(false, true)) return
-
-        // 1. Wi-Fi NetworkCallback
-        runCatching {
-            val cm = appCtx.getSystemService(ConnectivityManager::class.java)
-            val req = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build()
-            cm?.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
+    private fun updateSubscriptions(ctx: Context, geofence: Boolean) {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        if (!masterEnabled) {
+            wifiCallback?.let { runCatching { cm?.unregisterNetworkCallback(it) } }
+            wifiCallback = null
+        } else if (wifiCallback == null && cm != null) {
+            val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    if (wifiCallback !== this) return
                     wifiConnected = true
-                    refreshWifiMeta(appCtx)
-                    triggerEval(appCtx, "wifi_available", immediate = true)
+                    refreshWifiMeta(ctx)
+                    triggerEval(ctx, "wifi_available", immediate = true)
                 }
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    val info = caps.transportInfo as? WifiInfo
-                    val ssid = info?.ssid?.trim('"').orEmpty()
-                    val bssid = info?.bssid.orEmpty()
-                    val changed = !wifiConnected || (ssid.isNotBlank() && ssid != currentSsid) || (bssid.isNotBlank() && bssid != currentBssid)
-                    wifiConnected = true
+                    if (wifiCallback !== this) return
+                    val info = caps.transportInfo as? WifiInfo ?: return
+                    val ssid = info.ssid?.trim('"').orEmpty()
+                    val bssid = info.bssid.orEmpty()
+                    val oldSsid = currentSsid
+                    val oldBssid = currentBssid
                     if (ssid.isNotBlank() && ssid != "<unknown ssid>") currentSsid = ssid
-                    if (bssid.isNotBlank()) currentBssid = bssid
-                    if (changed) triggerEval(appCtx, "wifi_caps", immediate = false)
+                    if (bssid.isNotBlank() && bssid != "02:00:00:00:00:00") currentBssid = bssid
+                    if (oldSsid != currentSsid || oldBssid != currentBssid)
+                        triggerEval(ctx, "wifi_caps", immediate = true)
                 }
 
                 override fun onLost(network: Network) {
+                    if (wifiCallback !== this) return
                     wifiConnected = false
                     currentSsid = ""
                     currentBssid = ""
                     mainHandler.postDelayed({
-                        triggerEval(appCtx, "wifi_lost", immediate = true)
+                        if (wifiCallback === this && !wifiConnected) triggerEval(ctx, "wifi_lost", true)
                     }, 600L)
                 }
-            })
+            }
+            runCatching {
+                val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+                cm.registerNetworkCallback(req, callback, mainHandler)
+                wifiCallback = callback
+            }
         }
 
-        // 2. Passive LocationListener (zero active GPS drain)
-        runCatching {
-            val lm = appCtx.getSystemService(LocationManager::class.java)
-            lastLocation = pickBestLastKnownLocation(lm)
-            lm?.requestLocationUpdates(
-                LocationManager.PASSIVE_PROVIDER,
-                60_000L,
-                40f,
-                LocationListener { loc ->
+        val lm = ctx.getSystemService(LocationManager::class.java)
+        if (!masterEnabled || !geofence) {
+            locationListener?.let { runCatching { lm?.removeUpdates(it) } }
+            locationListener = null
+            lastLocation = null
+        } else if (locationListener == null && lm != null) {
+            val listener = LocationListener { loc ->
+                if (locationListener != null) {
                     lastLocation = loc
-                    triggerEval(appCtx, "passive_loc", immediate = false)
-                },
-                Looper.getMainLooper(),
-            )
+                    triggerEval(ctx, "passive_loc", false)
+                }
+            }
+            runCatching {
+                lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 60_000L, 40f, listener, Looper.getMainLooper())
+                locationListener = listener
+            }
         }
+    }
 
-        // 3. System + Internal BroadcastReceiver
+    fun register(context: Context) {
+        val appCtx = context.applicationContext
+        if (!registered.compareAndSet(false, true)) return
+
+        // Time rules and delayed departures already have a dedicated boundary alarm.
         val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            addAction(Intent.ACTION_USER_PRESENT)
-            @Suppress("DEPRECATION")
-            addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
             addAction(ProviderContract.ACTION_EVAL_HOME_AUTOMATION)
             addAction(ProviderContract.ACTION_SYSUI_HOME_BOUNDARY_ALARM)
             addAction(ProviderContract.ACTION_SCHEDULE_SYSUI_COUNTDOWN)
@@ -159,12 +164,8 @@ object SystemUiHomeAutoReceiver {
                             refreshWifiMeta(appCtx)
                             triggerEval(appCtx, intent.getStringExtra("reason") ?: action, immediate = true)
                         }
-                        Intent.ACTION_TIME_TICK -> {
-                            if (masterEnabled && (hasTimeRules || pendingLeaveActive)) {
-                                triggerEval(appCtx, "time_tick", immediate = false)
-                            }
-                        }
                         else -> {
+                            if (!masterEnabled) return
                             refreshWifiMeta(appCtx)
                             triggerEval(appCtx, action, immediate = false)
                         }
@@ -186,8 +187,14 @@ object SystemUiHomeAutoReceiver {
         runCatching {
             val wm = ctx.getSystemService(WifiManager::class.java)
             val info = wm?.connectionInfo
-            val ssid = info?.ssid?.trim('"').orEmpty()
-            val bssid = info?.bssid.orEmpty()
+            if (info == null || info.networkId < 0) {
+                wifiConnected = false
+                currentSsid = ""
+                currentBssid = ""
+                return@runCatching
+            }
+            val ssid = info.ssid?.trim('"').orEmpty()
+            val bssid = info.bssid.orEmpty()
             if (ssid.isNotBlank() && ssid != "<unknown ssid>") {
                 wifiConnected = true
                 currentSsid = ssid
@@ -210,12 +217,14 @@ object SystemUiHomeAutoReceiver {
         return best
     }
 
-    private fun triggerEval(appCtx: Context, reason: String, immediate: Boolean) {
+    private fun triggerEval(appCtx: Context, reason: String, immediate: Boolean, retry: Boolean = true) {
         val now = SystemClock.elapsedRealtime()
         if (!immediate && now - lastEvalTriggerMs < PASSIVE_DEBOUNCE_MS) return
         lastEvalTriggerMs = now
         worker.execute {
-            val loc = lastLocation
+            val loc = lastLocation ?: if (reason == "anchor_loc" || reason == "manual_user_eval" ||
+                reason == "app_config_update" || reason == "sysui_boot" || reason == "backup_restored")
+                pickBestLastKnownLocation(appCtx.getSystemService(LocationManager::class.java)) else null
             val extras = Bundle().apply {
                 putBoolean("fromSysUi", true)
                 putBoolean("wifiConnected", wifiConnected)
@@ -232,52 +241,37 @@ object SystemUiHomeAutoReceiver {
                 ProviderContract.METHOD_SYSUI_EVAL_HOME_AUTOMATION,
                 reason,
                 extras,
-            ) ?: return@execute
-            masterEnabled = resp.getBoolean("masterEnabled", false)
-            hasTimeRules = resp.getBoolean("hasTimeRules", false)
-            pendingLeaveActive = resp.getBoolean("pendingLeaveActive", false)
+            )
+            // Recover a missed alarm after a transient provider failure without minute polling.
+            if (resp?.getBoolean("ok") != true) {
+                if (retry) mainHandler.postDelayed({ triggerEval(appCtx, reason, true, false) }, 10_000L)
+                return@execute
+            }
+            mainHandler.post {
+                masterEnabled = resp.getBoolean("masterEnabled")
+                updateSubscriptions(appCtx, resp.getBoolean("geofenceEnabled"))
+            }
             val nextWakeDelayMs = resp.getLong("nextWakeDelayMs", 0L)
             scheduleBoundaryAlarm(appCtx, nextWakeDelayMs)
         }
     }
 
-    private fun scheduleBoundaryAlarm(appCtx: Context, delayMs: Long) {
-        val am = appCtx.getSystemService(AlarmManager::class.java) ?: return
-        val pi = PendingIntent.getBroadcast(
-            appCtx,
-            REQ_CODE_HOME_BOUNDARY,
-            Intent(ProviderContract.ACTION_SYSUI_HOME_BOUNDARY_ALARM).setPackage("com.android.systemui"),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        if (delayMs <= 0L) {
-            runCatching { am.cancel(pi) }
-            return
-        }
-        val triggerAt = System.currentTimeMillis() + delayMs.coerceIn(5_000L, 12 * 3600_000L)
-        runCatching {
-            if (am.canScheduleExactAlarms()) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-            } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-            }
-        }.onFailure {
-            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi) }
-        }
-    }
+    private fun scheduleBoundaryAlarm(ctx: Context, delayMs: Long) =
+        scheduleAlarm(ctx, REQ_CODE_HOME_BOUNDARY, ProviderContract.ACTION_SYSUI_HOME_BOUNDARY_ALARM,
+            if (delayMs <= 0) 0 else System.currentTimeMillis() + delayMs)
 
-    fun scheduleCountdownExactAlarm(appCtx: Context, nextDeadlineMs: Long) {
-        val am = appCtx.getSystemService(AlarmManager::class.java) ?: return
-        val pi = PendingIntent.getBroadcast(
-            appCtx,
-            REQ_CODE_COUNTDOWN,
-            Intent(ProviderContract.ACTION_SYSUI_COUNTDOWN_ALARM).setPackage("com.android.systemui"),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        if (nextDeadlineMs <= 0L) {
+    fun scheduleCountdownExactAlarm(ctx: Context, nextDeadlineMs: Long) =
+        scheduleAlarm(ctx, REQ_CODE_COUNTDOWN, ProviderContract.ACTION_SYSUI_COUNTDOWN_ALARM, nextDeadlineMs)
+
+    private fun scheduleAlarm(ctx: Context, code: Int, action: String, deadline: Long) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(ctx, code, Intent(action).setPackage("com.android.systemui"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        if (deadline <= 0L) {
             runCatching { am.cancel(pi) }
             return
         }
-        val triggerAt = maxOf(nextDeadlineMs, System.currentTimeMillis() + 500L)
+        val triggerAt = maxOf(deadline, System.currentTimeMillis() + 500L)
         runCatching {
             if (am.canScheduleExactAlarms()) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)

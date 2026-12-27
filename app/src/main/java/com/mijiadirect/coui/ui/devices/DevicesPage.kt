@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -88,6 +87,7 @@ import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.overlay.OverlayBottomSheet
+import com.mijiadirect.coui.ui.components.PromptDialog
 import com.mijiadirect.coui.ui.components.PanelDialog
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.preference.CheckboxPreference
@@ -139,6 +139,7 @@ fun DevicesPage(
     var showLogout by remember { mutableStateOf(false) }
     var showHomeFilterDialog by remember { mutableStateOf(false) }
     var showLanDialog by remember { mutableStateOf(false) }
+    var closingTuner by remember { mutableStateOf(false) }
     var tunerDevice by remember { mutableStateOf<MijiaDevice?>(null) }
     var safetyConfirmTarget by remember { mutableStateOf<Pair<MijiaDevice, Boolean?>?>(null) }
 
@@ -285,7 +286,7 @@ fun DevicesPage(
                         Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                             CardListGroup {
                                 item {
-                                    BasicComponent(
+                                    ArrowPreference(
                                         title = if (auth.isAuthorized) {
                                             auth.nickname.ifBlank { "已登录" }
                                         } else {
@@ -296,21 +297,9 @@ fun DevicesPage(
                                         } else {
                                             auth.lastError.ifBlank { "登录后同步米家家庭与设备" }
                                         },
-                                        endActions = {
-                                            TextButton(
-                                                text = if (auth.isAuthorized) "退出" else "登录",
-                                                modifier = Modifier.width(76.dp),
-                                                colors = if (auth.isAuthorized) ButtonDefaults.textButtonColors() else ButtonDefaults.textButtonColorsPrimary(),
-                                                onClick = {
-                                                    if (auth.isAuthorized) {
-                                                        showLogout = true
-                                                    } else {
-                                                        showLoginChoice = true
-                                                    }
-                                                },
-                                            )
+                                        onClick = {
+                                            if (auth.isAuthorized) showLogout = true else showLoginChoice = true
                                         },
-                                        onClick = { if (!auth.isAuthorized) showLoginChoice = true },
                                     )
                                 }
                                 item {
@@ -489,7 +478,7 @@ fun DevicesPage(
             }
 
             // --- Overlays (all inside Scaffold so COUI 17 material blur works automatically!) ---
-            PanelDialog(
+            PromptDialog(
                 show = showLoginChoice,
                 title = "登录小米账号",
                 summary = "选择登录方式",
@@ -521,7 +510,7 @@ fun DevicesPage(
                     value = pasteCodeInput,
                     onValueChange = { pasteCodeInput = it },
                     label = "回调 URL 或 code",
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
                 )
                 DialogButtonBar(
                     negative = DialogButtonBarAction("取消") { showPasteCodeDialog = false },
@@ -573,14 +562,14 @@ fun DevicesPage(
                 )
             }
 
-            PanelDialog(
+            PromptDialog(
                 show = showLogout, title = "退出小米账号？",
                 summary = "退出后，设备空间和小布将无法读取或控制米家设备。",
                 renderInRootScaffold = true, onDismissRequest = { showLogout = false },
             ) {
                 DialogButtonBar(
                     negative = DialogButtonBarAction("取消") { showLogout = false },
-                    positive = DialogButtonBarAction("退出登录") {
+                    positive = DialogButtonBarAction("退出") {
                         MijiaStore.clearAuth(context)
                         showLogout = false
                         rev++
@@ -665,24 +654,28 @@ fun DevicesPage(
                 )
             }
 
+            com.mijiadirect.coui.ui.components.SheetBlur(tunerDevice != null && !closingTuner)
             OverlayBottomSheet(
-                show = tunerDevice != null,
-                title = tunerDevice?.name ?: "设备调参",
+                show = tunerDevice != null && !closingTuner,
+                onDismissFinished = {
+                    if (closingTuner) { tunerDevice = null; closingTuner = false; rev++ }
+                },
+                title = null,
                 showInMaxHeight = true,
                 renderInRootScaffold = true,
-                onDismissRequest = { tunerDevice = null },
+                onDismissRequest = { closingTuner = true },
             ) {
                 tunerDevice?.let { dev ->
                     DeviceTunerContent(
+                        onClose = { closingTuner = true },
                         device = dev,
                         onRequestSafetyConfirm = { d, t -> safetyConfirmTarget = d to t },
                         onStatusMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                        onStateMutated = { rev++ },
                     )
                 }
             }
 
-            PanelDialog(
+            PromptDialog(
                 show = safetyConfirmTarget != null,
                 title = "安全锁确认",
                 summary = safetyConfirmTarget?.let { (d, target) ->

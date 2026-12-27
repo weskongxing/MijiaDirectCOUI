@@ -313,7 +313,7 @@ fun CouiPageTopBar(
             largeTitleFontSize = if (home) 40.sp else TopAppBarDefaults.largeTitleFontSize(),
             titlePadding = if (home) 24.dp else Dp.Unspecified,
             largeTitleBottomMargin = if (home) 18.dp else Dp.Unspecified,
-            fadeLargeTitleOnCollapse = home,
+            fadeLargeTitleOnCollapse = false,
             glow = glow,
             navigationIcon = navigationIcon,
             actions = actions,

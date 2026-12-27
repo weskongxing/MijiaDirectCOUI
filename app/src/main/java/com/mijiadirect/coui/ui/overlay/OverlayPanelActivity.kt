@@ -2,7 +2,6 @@ package com.mijiadirect.coui.ui.overlay
 
 import android.app.KeyguardManager
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -28,9 +27,8 @@ class OverlayPanelActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         if (handleIncomingIntent(intent)) return
-        applyTranslucentWindowBlur()
-
         val themeConfig = MijiaStore.getThemeConfig(this)
+        applyTranslucentWindowBlur(themeConfig.materialBlurEnabled)
         setContent {
             MijiaDirectTheme(themeConfig = themeConfig) {
                 OverlayPanelScreen(
@@ -80,15 +78,15 @@ class OverlayPanelActivity : ComponentActivity() {
         return false
     }
 
-    private fun applyTranslucentWindowBlur() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    private fun applyTranslucentWindowBlur(enabled: Boolean) {
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val blur = enabled && windowManager.isCrossWindowBlurEnabled
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.setDimAmount(if (isDark) 0.34f else 0.14f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        window.setDimAmount(if (blur) 0.14f else 0.32f)
+        if (blur) {
             window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             window.attributes = window.attributes.apply {
-                blurBehindRadius = if (isDark) 82 else 56
+                blurBehindRadius = (resources.displayMetrics.density * 12).toInt()
             }
         }
     }

@@ -22,7 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
-import com.mijiadirect.coui.ui.components.PanelDialog
+import com.mijiadirect.coui.ui.components.PromptDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -86,7 +86,7 @@ fun LogViewerPage(
         topBarStyle = CouiTopBarStyle.Small,
         snackbarHostState = snackbarHostState,
         overlays = {
-            PanelDialog(show = confirmClear, title = "清空全部日志？",
+            PromptDialog(show = confirmClear, title = "清空全部日志？",
                 summary = "将删除全部运行记录，包括当前筛选范围以外的日志。",
                 renderInRootScaffold = true, onDismissRequest = { confirmClear = false }) {
                 DialogButtonBar(

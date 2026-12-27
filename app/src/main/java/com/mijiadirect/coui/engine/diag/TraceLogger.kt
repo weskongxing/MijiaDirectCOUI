@@ -149,10 +149,8 @@ object TraceLogger {
         files.sortedBy { it.lastModified() }.take(files.size - keep).forEach { it.delete() }
     }
 
-    private fun resolveProcessName(): String {
-        return runCatching {
-            val at = Class.forName("android.app.ActivityThread")
-            at.getMethod("currentProcessName").invoke(null) as? String
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "pid:${Process.myPid()}"
-    }
+    private fun resolveProcessName(): String =
+        runCatching { android.app.Application.getProcessName() }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "pid:${Process.myPid()}"
+
 }

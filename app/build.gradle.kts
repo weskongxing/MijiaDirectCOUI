@@ -44,7 +44,16 @@ android {
         buildConfig = true
     }
 
+    // Keep the single debug APK for local development.
+    splits.abi {
+        isEnable = providers.gradleProperty("splitAbi").orNull == "true"
+        reset()
+        include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        isUniversalApk = false
+    }
+
     packaging {
+        dex.useLegacyPackaging = true
         resources {
             merges += "META-INF/xposed/*"
             excludes += setOf(

@@ -30,12 +30,6 @@ object RichTunerBuilder {
             meta.contains("cateye") || meta.contains("摄像") || meta.contains("猫眼") || meta.contains("门铃")
     }
 
-    fun isGatewayDevice(dev: MijiaDevice): Boolean {
-        val kind = deviceKind(dev)
-        val meta = kind.ifBlank { "${dev.model} ${dev.name}".lowercase(Locale.ROOT) }
-        return meta.contains("gateway") || meta.contains(".hub") || meta.contains("中枢网关") || meta.contains("网关")
-    }
-
     fun isSensorOnlyDevice(dev: MijiaDevice, spec: MijiaDeviceSpec? = null): Boolean {
         if (dev.isSubSwitch) return false
         val kind = deviceKind(dev)

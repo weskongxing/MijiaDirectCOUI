@@ -69,7 +69,6 @@ object MijiaStore {
     const val KEY_INVERTED_POLARITY_JSON = "mijia_inverted_polarity_dids_json"
     const val KEY_QUICK_GRID_ORDER = "mijia_quick_grid_order_json"
     const val KEY_QUICK_PILL_ORDER = "mijia_quick_pill_order_json"
-    const val KEY_QUICK_HIDDEN_DIDS = "mijia_quick_hidden_dids_json"
     const val KEY_TUNER_HIDDEN_SWITCHES = "mijia_tuner_hidden_switches_json"
     const val KEY_DEVICESPACE_HOME_ENABLED = "mijia_devicespace_home_enabled"
     const val KEY_DEVICESPACE_QS_ENABLED = "mijia_devicespace_qs_enabled"
@@ -83,6 +82,7 @@ object MijiaStore {
     const val KEY_HOME_AUTO_RUNTIME = "mijia_home_auto_runtime_v1"
 
     // Safety Lock
+    const val KEY_SAFETY_CUSTOM_KEYWORDS = "mijia_safety_custom_keywords_json"
     const val KEY_SAFETY_LOCK_ENABLED = "mijia_safety_lock_enabled"
     const val KEY_SAFETY_LOCK_AUTO_KEYWORDS = "mijia_safety_lock_auto_keywords"
     const val KEY_SAFETY_LOCK_DIDS = "mijia_safety_lock_dids_json"
@@ -125,7 +125,6 @@ object MijiaStore {
     private val curtainOpenPctCache = ConcurrentHashMap<String, Int>()
     private val cachedPropsByDid = ConcurrentHashMap<String, MutableMap<String, Any>>()
     private val cachedPropsTimeMs = ConcurrentHashMap<String, Long>()
-    private val propUpdateTsMap = ConcurrentHashMap<String, Long>()
     private val fuseLock = Any()
 
     fun prefs(context: Context): SharedPreferences =
@@ -161,12 +160,13 @@ object MijiaStore {
     @Synchronized
     fun clearAuth(context: Context, lastError: String = "") {
         // Remove account-derived data and LAN credentials, retaining user preferences and rules.
+        inventorySource = null
+        inventory = emptyList()
         optimisticPowerState.clear()
         optimisticPowerUntilMs.clear()
         curtainOpenPctCache.clear()
         cachedPropsByDid.clear()
         cachedPropsTimeMs.clear()
-        propUpdateTsMap.clear()
         prefs(context).edit()
             .remove(KEY_HOMES_JSON)
             .remove(KEY_DEVICES_JSON)
@@ -220,9 +220,20 @@ object MijiaStore {
             .apply()
     }
 
+    // SharedPreferences returns the same immutable string until a new inventory is written.
+    private var inventorySource: String? = null
+    private var inventory = emptyList<MijiaDevice>()
+
+    @Synchronized
     fun getAllRawDevices(context: Context): List<MijiaDevice> {
-        val raw = prefs(context).getString(KEY_DEVICES_JSON, null) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<MijiaDevice>>(raw) }.getOrDefault(emptyList())
+        val raw = prefs(context).getString(KEY_DEVICES_JSON, null)
+        if (raw !== inventorySource) {
+            inventory = if (raw == null) emptyList() else runCatching {
+                java.util.Collections.unmodifiableList(json.decodeFromString<List<MijiaDevice>>(raw))
+            }.getOrDefault(emptyList())
+            inventorySource = raw
+        }
+        return inventory
     }
 
     fun getSelectedHomeIds(context: Context): Set<String> =
@@ -251,23 +262,17 @@ object MijiaStore {
         } else {
             raw.filter { it.homeId.isBlank() || it.homeId in selectedHomes }
         }
-        val mode = getMultiGangMode(context)
-        val parentBaseDidsWithSubs = homeFiltered.asSequence()
-            .filter { it.isSubSwitch }
-            .map { it.baseDid }
-            .toHashSet()
-        return when (mode) {
-            MULTIGANG_SPLIT_ONLY -> homeFiltered.filter { it.isSubSwitch || it.did !in parentBaseDidsWithSubs }
-            MULTIGANG_MERGED_ONLY -> homeFiltered.filter { !it.isSubSwitch }
+        return when (getMultiGangMode(context)) {
+            MULTIGANG_SPLIT_ONLY -> {
+                val parents = homeFiltered.asSequence().filter { it.isSubSwitch }.map { it.baseDid }.toHashSet()
+                if (parents.isEmpty()) homeFiltered else homeFiltered.filter { it.isSubSwitch || it.did !in parents }
+            }
+            MULTIGANG_MERGED_ONLY -> homeFiltered.filterNot { it.isSubSwitch }
             else -> homeFiltered
         }
     }
 
-    fun findDevice(context: Context, did: String): MijiaDevice? {
-        val all = getAllRawDevices(context)
-        return all.firstOrNull { it.did == did }
-
-    }
+    fun findDevice(context: Context, did: String) = getAllRawDevices(context).firstOrNull { it.did == did }
 
     // --- Power States & Anti-Flicker ---
     fun getKnownPowerStates(context: Context): MutableMap<String, Boolean> {
@@ -358,12 +363,6 @@ object MijiaStore {
     fun getCurtainOpenPct(did: String): Int = curtainOpenPctCache[did] ?: -1
 
     // --- Property Caches ---
-    fun putCachedDeviceProps(did: String, props: Map<String, Any>) {
-        val existing = cachedPropsByDid.getOrPut(did) { ConcurrentHashMap() }
-        existing.putAll(props)
-        cachedPropsTimeMs[did] = System.currentTimeMillis()
-    }
-
     fun putCachedDeviceProp(did: String, siid: Int, piid: Int, value: Any) {
         val existing = cachedPropsByDid.getOrPut(did) { ConcurrentHashMap() }
         existing["$siid.$piid"] = value
@@ -377,13 +376,6 @@ object MijiaStore {
         val ts = cachedPropsTimeMs[did] ?: return Long.MAX_VALUE
         return (System.currentTimeMillis() - ts).coerceAtLeast(0L)
     }
-
-    fun putPropUpdateTimestamp(did: String, siid: Int, piid: Int, tsSec: Long) {
-        if (tsSec > 0L) propUpdateTsMap["$did.$siid.$piid"] = tsSec
-    }
-
-    fun getPropUpdateTimestamp(did: String, siid: Int, piid: Int): Long =
-        propUpdateTsMap["$did.$siid.$piid"] ?: 0L
 
     // --- Sensor Summaries ---
     fun getSensorSummaries(context: Context): MutableMap<String, String> {
@@ -491,10 +483,7 @@ object MijiaStore {
     fun setQuickGridOrder(context: Context, order: List<String>) = writeStringList(context, KEY_QUICK_GRID_ORDER, order.distinct())
 
     fun getQuickPillOrder(context: Context): List<String> = readStringList(context, KEY_QUICK_PILL_ORDER)
-    fun setQuickPillOrder(context: Context, order: List<String>) = writeStringList(context, KEY_QUICK_PILL_ORDER, order.distinct())
 
-    fun getHiddenQuickGridDids(context: Context): Set<String> = readStringSet(context, KEY_QUICK_HIDDEN_DIDS)
-    fun setHiddenQuickGridDids(context: Context, dids: Collection<String>) = writeStringSet(context, KEY_QUICK_HIDDEN_DIDS, dids)
 
     fun getHiddenTunerSwitches(context: Context, did: String): Map<String, String> {
         val raw = prefs(context).getString(KEY_TUNER_HIDDEN_SWITCHES, null) ?: return emptyMap()
@@ -555,7 +544,6 @@ object MijiaStore {
     fun setCardStyle(context: Context, style: String) = prefs(context).edit().putString(KEY_CARD_STYLE, style).apply()
 
     fun isQsCardFrosted(context: Context): Boolean = prefs(context).getBoolean(KEY_QS_CARD_FROSTED, true)
-    fun setQsCardFrosted(context: Context, v: Boolean) = prefs(context).edit().putBoolean(KEY_QS_CARD_FROSTED, v).apply()
 
     fun isBreenoDirectEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_BREENO_DIRECT, true)
     fun setBreenoDirectEnabled(context: Context, v: Boolean) = prefs(context).edit().putBoolean(KEY_BREENO_DIRECT, v).apply()

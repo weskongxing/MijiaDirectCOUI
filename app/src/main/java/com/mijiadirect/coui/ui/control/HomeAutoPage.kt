@@ -118,7 +118,7 @@ fun HomeAutoPage(
                     value = wifiInput,
                     onValueChange = { wifiInput = it },
                     label = "Wi-Fi 名称",
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
                 )
                 DialogButtonBar(
                     negative = DialogButtonBarAction("取消") { showAddWifiDialog = false },
@@ -151,7 +151,7 @@ fun HomeAutoPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 400.dp)
+                        .padding(horizontal = 16.dp).heightIn(max = 400.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
                     if (devices.isEmpty()) {
@@ -288,7 +288,7 @@ fun HomeAutoPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp)
+                        .padding(horizontal = 16.dp).heightIn(max = 380.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Row(

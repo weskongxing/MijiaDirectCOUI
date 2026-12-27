@@ -5,15 +5,9 @@ import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,7 +37,7 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
-import com.mijiadirect.coui.ui.components.PanelDialog
+import com.mijiadirect.coui.ui.components.PromptDialog
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
@@ -81,6 +75,9 @@ fun SafetySettingsPage(
         MijiaStore.getVisibleDevices(context).count { SafetyLockManager.isDeviceProtected(context, it) }
     }
 
+    val services = listOf("系统界面" to "com.android.systemui", "设备空间" to "com.heytap.mydevices",
+        "小布助手" to "com.heytap.speechassist")
+    var restart by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showHideIconConfirm by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var exportingDiag by remember { mutableStateOf(false) }
@@ -112,7 +109,20 @@ fun SafetySettingsPage(
         delegateOverlaysToParent = true,
         snackbarHostState = snackbarHostState,
         overlays = {
-            PanelDialog(
+            PromptDialog(
+                show = restart != null, title = "重启${restart?.first.orEmpty()}？",
+                summary = "需要 Root 权限，当前服务将暂时中断。",
+                renderInRootScaffold = true, onDismissRequest = { restart = null },
+            ) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction("取消") { restart = null },
+                    positive = DialogButtonBarAction("重启") {
+                        restart?.let { (label, pkg) -> execRootRestart(pkg, label) }
+                        restart = null
+                    },
+                )
+            }
+            PromptDialog(
                 show = showHideIconConfirm,
                 title = "隐藏桌面图标",
                 summary = "隐藏后可通过 LSPosed 模块设置或长按面板磁贴打开本应用。",
@@ -135,7 +145,7 @@ fun SafetySettingsPage(
                 )
             }
 
-            PanelDialog(
+            PromptDialog(
                 show = showAboutDialog,
                 title = "关于米家直连",
                 summary = "版本 v${BuildConfig.VERSION_NAME}\n适配 ColorOS 17 的米家智能家居控制模块。",
@@ -282,29 +292,11 @@ fun SafetySettingsPage(
                         )
                     }
                     item {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(text = "重启系统服务（需 Root）", style = styles.bodyM, color = colors.labelPrimary)
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                TextButton(
-                                    text = "系统界面",
-                                    onClick = { execRootRestart("com.android.systemui", "系统界面") },
-                                )
-                                TextButton(
-                                    text = "设备空间",
-                                    onClick = { execRootRestart("com.heytap.mydevices", "设备空间") },
-                                )
-                                TextButton(
-                                    text = "小布助手",
-                                    onClick = { execRootRestart("com.heytap.speechassist", "小布助手") },
-                                )
-                            }
-                        }
+                        io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference(
+                            title = "重启系统服务", summary = "需要 Root 权限",
+                            items = services.map { it.first }, selectedIndex = -1, showValue = false,
+                            onSelectedIndexChange = { restart = services[it] },
+                        )
                     }
                 }
             }

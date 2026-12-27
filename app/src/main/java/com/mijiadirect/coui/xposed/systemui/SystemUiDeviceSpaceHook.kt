@@ -128,7 +128,7 @@ object SystemUiDeviceSpaceHook {
                                 val ctx = sysUiContext
                                 if (ctx != null) {
                                     mainHandler.postDelayed({
-                                        val doCloud = SystemClock.elapsedRealtime() - lastCloudSyncMs > 15_000L
+                                        val doCloud = enabled && SystemClock.elapsedRealtime() - lastCloudSyncMs > 15_000L
                                         if (doCloud) lastCloudSyncMs = SystemClock.elapsedRealtime()
                                         scheduleSnapshotSync(ctx, syncCloud = doCloud)
                                     }, 260L)
@@ -229,7 +229,12 @@ object SystemUiDeviceSpaceHook {
         XposedHookHelper.logInfo("SysUiSpace", "Installed SystemUI DeviceSpace hooks successfully")
     }
 
-    fun scheduleSnapshotSync(context: Context, syncCloud: Boolean) {
+    // A single preference change can arrive as both a broadcast and a content notification.
+    private var cloudRequested = false
+    private val syncSnapshot = Runnable {
+        val context = sysUiContext ?: return@Runnable
+        val syncCloud = cloudRequested
+        cloudRequested = false
         worker.execute {
             val bundle = HostProviderBridge.callFromSysUiWithTileWake(
                 context,
@@ -244,6 +249,14 @@ object SystemUiDeviceSpaceHook {
             devices = parseDevicesArray(bundle.getString("devicesJson"))
             saveLocalHostCache(context, bundle)
             mainHandler.post { dispatchPanelRefresh() }
+        }
+    }
+
+    fun scheduleSnapshotSync(context: Context, syncCloud: Boolean) {
+        mainHandler.post {
+            if (sysUiContext == null) sysUiContext = context.applicationContext
+            cloudRequested = cloudRequested || syncCloud
+            if (!mainHandler.hasCallbacks(syncSnapshot)) mainHandler.postDelayed(syncSnapshot, 120L)
         }
     }
 

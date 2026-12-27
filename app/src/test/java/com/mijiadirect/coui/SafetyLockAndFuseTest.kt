@@ -1,6 +1,10 @@
 package com.mijiadirect.coui
 
 import com.mijiadirect.coui.core.model.MijiaDevice
+import com.mijiadirect.coui.core.model.HomeAutoConfig
+import com.mijiadirect.coui.core.model.HomeAutoRuntime
+import com.mijiadirect.coui.core.model.HomeTimeRule
+import org.junit.Assert.assertEquals
 import com.mijiadirect.coui.engine.homeauto.HomeAutomationEngine
 import com.mijiadirect.coui.engine.safety.SafetyLockManager
 import org.junit.Assert.assertFalse
@@ -8,6 +12,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SafetyLockAndFuseTest {
+    @Test fun idleAutomationAndUpcomingBoundaries() {
+        val now = java.util.Calendar.getInstance().apply { set(2026, 0, 10, 18, 59, 58) }.timeInMillis
+        val rule = HomeTimeRule("rule", "device", "test", startMin = 1140, endMin = 300)
+        val config = HomeAutoConfig(enabled = true, rules = listOf(rule))
+        fun wake(cfg: HomeAutoConfig) = HomeAutomationEngine.computeNextWakeDelayMs(cfg, HomeAutoRuntime(), now)
+        assertEquals(0L, wake(config.copy(enabled = false)))
+        assertEquals(0L, wake(config.copy(rules = emptyList())))
+        assertEquals(0L, wake(config.copy(rules = listOf(rule.copy(endMin = rule.startMin)))))
+        assertEquals(5000L, wake(config))
+    }
+
 
     @Test
     fun smartLockAndCriticalOutletsProtectedWhileLightsExcluded() {
@@ -25,6 +40,10 @@ class SafetyLockAndFuseTest {
         assertTrue(SafetyLockManager.isAutoProtectedDevice(fishTank))
         assertFalse(SafetyLockManager.isAutoProtectedDevice(fishLight))
         assertFalse(SafetyLockManager.isAutoProtectedDevice(ceilingLight))
+        val customPlug = routerPlug.copy(name = "Studio 插座")
+        assertFalse(SafetyLockManager.isAutoProtectedDevice(customPlug, listOf(" ")))
+        assertTrue(SafetyLockManager.isAutoProtectedDevice(customPlug, listOf("studio")))
+        assertFalse(SafetyLockManager.isAutoProtectedDevice(ceilingLight, listOf(ceilingLight.name)))
     }
 
     @Test

@@ -17,7 +17,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import com.mijiadirect.coui.core.idleWorkers
 
 object DeviceIconRepository {
     private const val MAX_DISK_FILES = 160
@@ -69,9 +69,7 @@ object DeviceIconRepository {
 
     private val inFlightBaike = ConcurrentHashMap.newKeySet<String>()
     private val mapLock = Any()
-    private val bgPool = Executors.newFixedThreadPool(2) { r ->
-        Thread(r, "MijiaIconBaike").apply { isDaemon = true }
-    }
+    private val bgPool = idleWorkers("MijiaIconBaike", 2)
 
     fun sanitizeHttpUrl(raw: String?): String {
         val t = raw?.trim().orEmpty()

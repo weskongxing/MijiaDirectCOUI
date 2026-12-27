@@ -5,13 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -121,7 +118,7 @@ fun TileManagerPage(
                     EmptyState(
                         title = "没有可新增的设备",
                         subtitle = if (devices.isEmpty()) "请先在设备页同步米家设备" else "所有可见设备均已绑定磁贴",
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).padding(horizontal = 16.dp),
                     )
                 } else {
                     Column(
@@ -173,7 +170,7 @@ fun TileManagerPage(
                     EmptyState(
                         title = "暂无可绑定的手动场景",
                         subtitle = "可点击右上角刷新按钮从米家云端拉取手动控制场景",
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).padding(horizontal = 16.dp),
                     )
                 } else {
                     Column(
@@ -268,20 +265,13 @@ fun TileManagerPage(
     ) {
         // 1. Panel Quick Tile
         item(key = "panel_tile_card") {
-            PreferenceCategory(title = "悬浮面板")
+            PreferenceCategory(title = "控制中心")
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
-                        BasicComponent(
-                            title = "悬浮面板磁贴",
-                            summary = "点击快速打开设备控制面板",
-                            endActions = {
-                                TextButton(
-                                    text = "添加",
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    onClick = { TileSlotManager.requestAddPanelTile(context) },
-                                )
-                            },
+                        io.github.suqi8.coui.kmp.preference.ArrowPreference(
+                            title = "添加独立快捷磁贴",
+                            summary = "可选的 1×1 入口，点击打开完整面板",
                             onClick = { TileSlotManager.requestAddPanelTile(context) },
                         )
                     }
@@ -295,16 +285,9 @@ fun TileManagerPage(
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
-                        BasicComponent(
+                        io.github.suqi8.coui.kmp.preference.ArrowPreference(
                             title = "新增设备磁贴",
                             summary = "单击开关，长按调节参数",
-                            endActions = {
-                                TextButton(
-                                    text = "添加",
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    onClick = { showAddDeviceDialog = true },
-                                )
-                            },
                             onClick = { showAddDeviceDialog = true },
                         )
                     }
@@ -349,16 +332,9 @@ fun TileManagerPage(
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item {
-                        BasicComponent(
+                        io.github.suqi8.coui.kmp.preference.ArrowPreference(
                             title = "新增场景磁贴",
                             summary = "已同步 ${scenes.size} 个手动场景",
-                            endActions = {
-                                TextButton(
-                                    text = "添加",
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    onClick = { showAddSceneDialog = true },
-                                )
-                            },
                             onClick = { showAddSceneDialog = true },
                         )
                     }

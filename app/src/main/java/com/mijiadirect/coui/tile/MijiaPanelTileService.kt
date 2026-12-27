@@ -23,6 +23,7 @@ class MijiaPanelTileService : TileService() {
             devices.isEmpty() -> "点击同步"
             else -> "${online}台在线"
         }
+        tile.contentDescription = tile.label.toString() + "，" + tile.subtitle
         tile.state = if (auth.isAuthorized && MijiaStore.isMasterEnabled(this)) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.icon = TileIconRenderer.createSafeFallbackIcon(this, isScene = false)
         tile.updateTile()

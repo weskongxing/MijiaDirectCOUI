@@ -282,36 +282,6 @@ internal class CouiOverflowDotsView(
 }
 
 /**
- * Subtle right chevron `>` matching ColorOS 17 list cards (`更多设置 >`, `耳机设置 >`).
- */
-internal class CouiChevronView(
-    context: Context,
-    private val color: Int,
-) : View(context) {
-    private val d = context.resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-
-    init {
-        if (Build.VERSION.SDK_INT >= 29) isForceDarkAllowed = false
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        paint.color = color
-        paint.strokeWidth = 1.7f * d
-        val cx = width / 2f
-        val cy = height / 2f
-        val dx = 3.2f * d
-        val dy = 5.2f * d
-        canvas.drawLine(cx - dx * 0.5f, cy - dy, cx + dx, cy, paint)
-        canvas.drawLine(cx + dx, cy, cx - dx * 0.5f, cy + dy, paint)
-    }
-}
-
-/**
  * Inline horizontal battery badge matching ColorOS 17's `[🔋] 100` header indicator.
  */
 internal class CouiBatteryIconView(

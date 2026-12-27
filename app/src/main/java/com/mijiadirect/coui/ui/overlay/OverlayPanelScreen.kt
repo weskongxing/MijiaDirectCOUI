@@ -1,6 +1,11 @@
 package com.mijiadirect.coui.ui.overlay
 
 import android.content.Intent
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.mijiadirect.coui.core.spec.DeviceIconRepository
+import com.mijiadirect.coui.xposed.systemui.PanelTileLayout
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
@@ -18,6 +23,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -59,14 +73,14 @@ import io.github.suqi8.coui.kmp.basic.SnackbarHostState
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Back
-import io.github.suqi8.coui.kmp.icon.extended.Close
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.icon.extended.Settings
 import io.github.suqi8.coui.kmp.icon.extended.Tune
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
-import com.mijiadirect.coui.ui.components.PanelDialog
+import com.mijiadirect.coui.ui.components.PromptDialog
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.CouiHapticEffect
 import io.github.suqi8.coui.kmp.utils.rememberCouiHaptic
@@ -80,13 +94,14 @@ fun OverlayPanelScreen(
     initialTargetDid: String?,
     initialSafetyConfirm: SafetyLockManager.PendingConfirmSlot?,
     onDismiss: () -> Unit,
+    parentSnackbar: SnackbarHostState? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = rememberCouiHaptic()
     val colors = COUITheme.colorScheme
     val styles = COUITheme.textStyles
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarHostState = parentSnackbar ?: remember { SnackbarHostState() }
 
     var rev by remember { mutableIntStateOf(0) }
     var syncing by remember { mutableStateOf(false) }
@@ -111,12 +126,18 @@ fun OverlayPanelScreen(
     LaunchedEffect(homes) {
         if (homes.none { it.id == selectedHomeId }) selectedHomeId = "ALL"
     }
-    BackHandler(enabled = focusedDid != null || manageMode) {
-        if (focusedDid != null) focusedDid = null else manageMode = false
+    var showing by remember(initialTargetDid) { mutableStateOf(true) }
+    val closePanel = { showing = false }
+    com.mijiadirect.coui.ui.components.SheetBlur(showing && parentSnackbar != null)
+    val goBack: () -> Unit = {
+        when {
+            focusedDid != null && initialTargetDid == null -> { focusedDid = null; rev++ }
+            manageMode && focusedDid == null -> manageMode = false
+            else -> showing = false
+        }
     }
     val allDevices = remember(rev) { MijiaStore.getVisibleDevices(context) }
     val favDids = remember(rev) { MijiaStore.getFavoriteDids(context).toSet() }
-    val hiddenDids = remember(rev) { MijiaStore.getHiddenQuickGridDids(context) }
     val gridOrder = remember(rev) { MijiaStore.getQuickGridOrder(context) }
     val pillOrder = remember(rev) { MijiaStore.getQuickPillOrder(context) }
     val powerMap = remember(rev) { MijiaStore.getKnownPowerStates(context) }
@@ -147,13 +168,12 @@ fun OverlayPanelScreen(
         }
     }
 
-    val orderedDevices = remember(homeFiltered, effectivePill, favDids, hiddenDids, gridOrder, manageMode) {
-        val roomList = when (effectivePill) {
+    val orderedDevices = remember(homeFiltered, effectivePill, favDids, gridOrder) {
+        val visible = when (effectivePill) {
             "全部" -> homeFiltered
             "常用" -> homeFiltered.filter { it.did in favDids }
             else -> homeFiltered.filter { it.roomName.ifBlank { "默认房间" } == effectivePill }
         }
-        val visible = if (manageMode) roomList else roomList.filterNot { it.did in hiddenDids }
         if (gridOrder.isEmpty()) visible
         else {
             val rank = gridOrder.withIndex().associate { it.value to it.index }
@@ -177,14 +197,15 @@ fun OverlayPanelScreen(
         if (allDevices.isNotEmpty()) refreshLiveStates()
     }
 
-    fun swapGridItem(index: Int, delta: Int) {
-        val target = index + delta
-        if (target !in orderedDevices.indices) return
-        val ids = orderedDevices.map { it.did }.toMutableList()
-        val tmp = ids[index]
-        ids[index] = ids[target]
-        ids[target] = tmp
-        val merged = (ids + gridOrder).distinct()
+    fun saveGridOrder(preview: List<MijiaDevice>) {
+        if (preview == orderedDevices) return
+        val ids = preview.map { it.did }
+        // Keep devices outside the current room in their original slots.
+        val members = ids.toSet()
+        val reordered = ids.iterator()
+        val merged = (gridOrder + allDevices.map { it.did }).distinct().map {
+            if (it in members) reordered.next() else it
+        }
         MijiaStore.setQuickGridOrder(context, merged)
         rev++
     }
@@ -193,149 +214,210 @@ fun OverlayPanelScreen(
         focusedDid?.let { id -> allDevices.firstOrNull { it.did == id } ?: MijiaStore.findDevice(context, id) }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(state = snackbarHostState) },
-    ) { _ ->
+    PanelHost(parentSnackbar == null, snackbarHostState) {
         Box(modifier = Modifier.fillMaxSize()) {
             OverlayBottomSheet(
-                show = true,
-                title = focusedDevice?.name ?: "米家直连",
+                show = showing,
+                backgroundColor = io.github.suqi8.coui.kmp.layout.BottomSheetDefaults.backgroundColor().let { base ->
+                    val window = androidx.activity.compose.LocalActivity.current?.window
+                    val blurBehind = (window?.attributes?.flags ?: 0) and
+                        android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0
+                    if (parentSnackbar == null && blurBehind) base.copy(alpha = .78f) else base
+                },
+                onDismissFinished = { if (!showing) onDismiss() },
                 showInMaxHeight = true,
-                onDismissRequest = onDismiss,
+                onDismissRequest = closePanel,
             ) {
-                SheetColumn(Modifier.fillMaxSize()) {
-                    // Panel Header
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(colors.cardBackground)
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (focusedDevice != null) {
-                            IconButton(onClick = { focusedDid = null }) {
-                                Icon(COUIIcons.Back, contentDescription = "返回列表", tint = colors.labelPrimary)
-                            }
-                        }
-                        Text(
-                            text = focusedDevice?.roomName?.ifBlank { "默认房间" }
-                                ?: "在线 ${orderedDevices.count { it.isOnline }} / ${orderedDevices.size} 台",
-                            modifier = Modifier.weight(1f),
-                            style = styles.bodyM,
-                            color = colors.labelSecondary,
-                        )
-
+                BackHandler(enabled = showing && safetyConfirmTarget == null) { goBack() }
+                androidx.compose.animation.AnimatedContent(
+                    targetState = focusedDevice, contentKey = { it?.did }, label = "DevicePanel",
+                    transitionSpec = {
+                        val direction = if (targetState == null) -1 else 1
+                        androidx.compose.animation.slideInHorizontally { direction * it } togetherWith
+                            androidx.compose.animation.slideOutHorizontally { -direction * it }
+                    },
+                ) { focusedDevice ->
+                    SheetColumn(Modifier.fillMaxSize()) {
                         if (focusedDevice == null) {
-                            IconButton(onClick = { manageMode = !manageMode }) {
-                                Icon(
-                                    COUIIcons.Tune,
-                                    contentDescription = "管理排序",
-                                    tint = if (manageMode) colors.primary else colors.labelSecondary,
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                TextButton(
+                                    text = "关闭", onClick = closePanel,
+                                    minWidth = 60.dp, minHeight = 40.dp,
+                                    insideMargin = PaddingValues(horizontal = 12.dp),
                                 )
-                            }
-                            IconButton(onClick = { refreshLiveStates() }) {
-                                if (syncing) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                } else {
-                                    Icon(COUIIcons.Refresh, contentDescription = "刷新", tint = colors.labelSecondary)
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = { manageMode = !manageMode }) {
+                                    Icon(
+                                        COUIIcons.Tune,
+                                        contentDescription = "管理排序",
+                                        tint = if (manageMode) colors.primary else colors.labelSecondary,
+                                    )
+                                }
+                                IconButton(onClick = { refreshLiveStates() }) {
+                                    if (syncing) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Icon(COUIIcons.Refresh, contentDescription = "刷新", tint = colors.labelSecondary)
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (parentSnackbar == null) runCatching {
+                                            context.startActivity(
+                                                Intent(context, MainActivity::class.java)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                                            )
+                                        }
+                                        closePanel()
+                                    },
+                                ) {
+                                    Icon(COUIIcons.Settings, contentDescription = "打开主应用", tint = colors.labelSecondary)
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(context, MainActivity::class.java)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                                        )
-                                    }
-                                    onDismiss()
-                                },
-                            ) {
-                                Icon(COUIIcons.Settings, contentDescription = "打开主应用", tint = colors.labelSecondary)
-                            }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(COUIIcons.Close, contentDescription = "关闭", tint = colors.labelSecondary)
-                        }
-                    }
-
-                    if (focusedDevice != null) {
-                        DeviceTunerContent(
-                            device = focusedDevice,
-                            manageMode = manageMode,
-                            onRequestSafetyConfirm = { d, t -> safetyConfirmTarget = d to t },
-                            onStatusMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                            onStateMutated = { rev++ },
-                            onRemoveCardFromOverlay = {
-                                MijiaStore.setHiddenQuickGridDids(context, hiddenDids + focusedDevice.did)
-                                focusedDid = null
-                                rev++
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        if (homes.size > 1) {
-                            OverlayDropdownPreference(
-                                title = "家庭",
-                                items = listOf("全部家庭") + homes.map { it.name },
-                                selectedIndex = homes.indexOfFirst { it.id == selectedHomeId } + 1,
-                                onSelectedIndexChange = { index ->
-                                    selectedHomeId = homes.getOrNull(index - 1)?.id ?: "ALL"
-                                    selectedPill = "全部"
-                                },
-                            )
-                        }
-
-                        // Room filter pills
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            pills.forEach { pill ->
-                                Chip(
-                                    label = pill,
-                                    selected = effectivePill == pill,
-                                    onClick = { selectedPill = pill },
+                            val online = orderedDevices.count { it.isOnline }
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                Text(
+                                    text = "米家直连",
+                                    style = styles.headlineXS.copy(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold),
+                                    color = colors.labelPrimary,
                                 )
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Box(Modifier.size(7.dp).clip(CircleShape)
+                                        .background(if (online > 0) colors.primary else colors.labelTertiary))
+                                    Text(
+                                        text = "在线设备  $online / ${orderedDevices.size} 台",
+                                        style = styles.bodyS.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                        color = colors.labelPrimary,
+                                    )
+                                }
                             }
-                            if (manageMode && hiddenDids.isNotEmpty()) {
-                                TextButton(
-                                    text = "恢复全部隐藏 (${hiddenDids.size})",
-                                    onClick = {
-                                        MijiaStore.setHiddenQuickGridDids(context, emptySet())
-                                        rev++
+                        }
+
+                        if (focusedDevice != null) {
+                            DeviceTunerContent(
+                                onClose = goBack,
+                                device = focusedDevice,
+                                onRequestSafetyConfirm = { d, t -> safetyConfirmTarget = d to t },
+                                onStatusMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            if (homes.size > 1) {
+                                OverlayDropdownPreference(
+                                    title = "家庭",
+                                    items = listOf("全部家庭") + homes.map { it.name },
+                                    selectedIndex = homes.indexOfFirst { it.id == selectedHomeId } + 1,
+                                    onSelectedIndexChange = { index ->
+                                        selectedHomeId = homes.getOrNull(index - 1)?.id ?: "ALL"
+                                        selectedPill = "全部"
                                     },
                                 )
                             }
-                        }
 
-                        if (orderedDevices.isEmpty()) {
-                            Box(modifier = Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                EmptyState(
-                                    title = if (allDevices.isEmpty()) "尚未同步米家设备" else "该房间下暂无可见设备",
-                                    subtitle = "点击右上角设置图标进入米家直连主应用完成登录与同步",
-                                )
-                            }
-                        } else {
-                            LazyVerticalGrid(
-                                columns = if (manageMode) GridCells.Fixed(1) else GridCells.Adaptive(132.dp),
-                                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                                contentPadding = PaddingValues(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            // Room filter pills
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                itemsIndexed(orderedDevices, key = { _, d -> d.did }) { index, dev ->
+                                pills.forEach { pill ->
+                                    Chip(
+                                        label = pill,
+                                        selected = effectivePill == pill,
+                                        onClick = { selectedPill = pill },
+                                    )
+                                }
+
+                            }
+
+                            if (orderedDevices.isEmpty()) {
+                                Box(modifier = Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    EmptyState(
+                                        title = if (allDevices.isEmpty()) "尚未同步米家设备" else "该房间下暂无可见设备",
+                                        subtitle = "点击右上角设置图标进入米家直连主应用完成登录与同步",
+                                    )
+                                }
+                            } else {
+                                val grid = rememberLazyGridState()
+                                var dragged by remember { mutableStateOf<Int?>(null) }
+                                var settling by remember { mutableStateOf<GridLanding?>(null) }
+                                var position by remember { mutableStateOf(Offset.Zero) }
+                                var destination by remember { mutableIntStateOf(0) }
+                                // Reorder only the preview until release. Cancellation discards it.
+                                fun previewOrder(): List<MijiaDevice> {
+                                    val from = dragged
+                                    return if (from == null || from !in orderedDevices.indices ||
+                                        destination !in orderedDevices.indices || from == destination) orderedDevices
+                                    else orderedDevices.toMutableList().apply { add(destination, removeAt(from)) }
+                                }
+                                var pointer by remember { mutableStateOf(Offset.Zero) }
+                                var dragWidth by remember { mutableIntStateOf(0) }
+                                var grab by remember { mutableStateOf(Offset.Zero) }
+                                val tilt = if (manageMode) rememberInfiniteTransition(label = "排序").animateFloat(
+                                    -1.25f, 1.25f, infiniteRepeatable(tween(135), RepeatMode.Reverse), label = "轻摇"
+                                ) else null
+                                fun androidx.compose.foundation.lazy.grid.LazyGridItemInfo.origin() =
+                                    Offset(offset.x.toFloat(), (offset.y + grid.layoutInfo.beforeContentPadding).toFloat())
+                                fun hit(point: Offset) = grid.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    val local = point - it.origin()
+                                    local.x >= 0 && local.x < it.size.width && local.y >= 0 && local.y < it.size.height
+                                }
+                                fun updateDestination() {
+                                    hit(pointer)?.let { destination = it.index }
+                                }
+                                fun finishDrag(cancel: Boolean) {
+                                    val from = dragged ?: return
+                                    val device = orderedDevices.getOrNull(from)
+                                    if (device != null) {
+                                        val target = if (cancel) from else destination
+                                        position = pointer - grab
+                                        settling = GridLanding(device, target, position)
+                                        if (!cancel) saveGridOrder(previewOrder())
+                                    }
+                                    dragged = null
+                                }
+                                BackHandler(dragged != null) { finishDrag(cancel = true) }
+                                LaunchedEffect(settling) {
+                                    val landing = settling ?: return@LaunchedEffect
+                                    try {
+                                        // Edge scrolling may have recycled the original slot on cancel.
+                                        fun slot() = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == landing.index }
+                                        if (slot() == null) grid.animateScrollToItem(landing.index)
+                                        val end = slot()?.origin() ?: return@LaunchedEffect
+                                        Animatable(landing.start, Offset.VectorConverter).animateTo(
+                                            end, tween(245, easing = CubicBezierEasing(.22f, .82f, .28f, 1f))
+                                        ) { position = value }
+                                    } finally {
+                                        if (settling === landing) settling = null
+                                    }
+                                }
+                                LaunchedEffect(dragged) {
+                                    while (dragged != null) {
+                                        androidx.compose.runtime.withFrameMillis { }
+                                        if (dragged == null) break
+                                        val y = pointer.y
+                                        val height = grid.layoutInfo.viewportSize.height
+                                        val band = height * .12f
+                                        val speed = when {
+                                            y < band -> -band / 6
+                                            y > height - band -> band / 6
+                                            else -> 0f
+                                        }
+                                        if (speed != 0f && grid.scrollBy(speed) != 0f) updateDestination()
+                                    }
+                                }
+                                @Composable
+                                fun DeviceItem(dev: MijiaDevice, itemModifier: Modifier) {
                                     val hasPower = RichTunerBuilder.hasCachedPower(context, dev)
                                     val isOn = hasPower && powerMap[dev.did] == true
-                                    val isHidden = dev.did in hiddenDids
                                     val isSensor = RichTunerBuilder.isSensorOnlyDevice(dev)
                                     val summary = when {
                                         !dev.isOnline -> "离线"
@@ -347,14 +429,10 @@ fun OverlayPanelScreen(
                                     OverlayDeviceCard(
                                         dev = dev,
                                         isOn = isOn && dev.isOnline,
-                                        isHidden = isHidden,
-                                        manageMode = manageMode,
+                                        modifier = itemModifier,
                                         statusText = summary,
                                         onTap = {
-                                            if (manageMode) {
-                                                focusedDid = dev.did
-                                                return@OverlayDeviceCard
-                                            }
+                                            if (manageMode) return@OverlayDeviceCard
                                             if (!hasPower || isSensor || RichTunerBuilder.isCameraDevice(dev) || !dev.isOnline) {
                                                 focusedDid = dev.did
                                                 return@OverlayDeviceCard
@@ -375,18 +453,73 @@ fun OverlayPanelScreen(
                                                 }
                                             }
                                         },
-                                        onLongPress = {
+                                        onLongPress = if (manageMode) null else ({
                                             haptic(CouiHapticEffect.LongVibrate)
                                             focusedDid = dev.did
-                                        },
-                                        onMoveLeft = { swapGridItem(index, -1) },
-                                        onMoveRight = { swapGridItem(index, +1) },
-                                        onToggleHide = {
-                                            val next = if (isHidden) hiddenDids - dev.did else hiddenDids + dev.did
-                                            MijiaStore.setHiddenQuickGridDids(context, next)
-                                            rev++
-                                        },
+                                        }),
                                     )
+                                }
+                                val preview = remember(orderedDevices, dragged, destination) { previewOrder() }
+                                val floating = settling?.device ?: dragged?.let { orderedDevices.getOrNull(it) }
+                                Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                                    LazyVerticalGrid(
+                                        state = grid,
+                                        userScrollEnabled = !manageMode,
+                                        columns = GridCells.Adaptive(132.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                            .pointerInput(manageMode, orderedDevices, gridOrder) {
+                                                if (!manageMode) return@pointerInput
+                                                try {
+                                                    detectDragGestures(
+                                                        onDragStart = { pos ->
+                                                            hit(pos)?.let {
+                                                                settling = null
+                                                                dragWidth = it.size.width
+                                                                destination = it.index
+                                                                dragged = it.index
+                                                                pointer = pos
+                                                                grab = pos - it.origin()
+                                                            }
+                                                        },
+                                                        onDragCancel = { finishDrag(cancel = true) },
+                                                        onDragEnd = {
+                                                            finishDrag(cancel = pointer.x !in 0f..size.width.toFloat() ||
+                                                                pointer.y !in 0f..size.height.toFloat())
+                                                        },
+                                                    ) { change, delta ->
+                                                        if (dragged != null) {
+                                                            change.consume()
+                                                            pointer += delta
+                                                            updateDestination()
+                                                        }
+                                                    }
+                                                } finally { finishDrag(cancel = true) }
+                                            },
+                                        contentPadding = PaddingValues(16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        itemsIndexed(preview, key = { _, d -> d.did }) { index, dev ->
+                                            val moving = floating?.did == dev.did
+                                            val placement = if (moving) Modifier else Modifier.animateItem(
+                                                fadeInSpec = null, fadeOutSpec = null,
+                                                placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                            )
+                                            DeviceItem(dev, placement.graphicsLayer {
+                                                alpha = if (moving) 0f else 1f
+                                                rotationZ = (tilt?.value ?: 0f) * (if (index % 2 == 0) 1 else -1)
+                                            })
+                                        }
+                                    }
+                                    // The source cell may be recycled during edge scrolling.
+                                    floating?.let { dev ->
+                                        DeviceItem(dev, Modifier.width(with(LocalDensity.current) { dragWidth.toDp() })
+                                            .graphicsLayer {
+                                                val origin = if (settling != null) position else pointer - grab
+                                                translationX = origin.x
+                                                translationY = origin.y
+                                            })
+                                    }
                                 }
                             }
                         }
@@ -395,10 +528,10 @@ fun OverlayPanelScreen(
             }
 
             // Single-instance Safety Lock confirmation dialog
-            PanelDialog(
+            PromptDialog(
                 show = safetyConfirmTarget != null,
                 title = "安全锁确认",
-                renderInRootScaffold = false,
+                renderInRootScaffold = parentSnackbar != null,
                 summary = safetyConfirmTarget?.let { (d, target) ->
                     val verb = when (target) {
                         true -> "开启"
@@ -430,88 +563,63 @@ fun OverlayPanelScreen(
     }
 }
 
+private class GridLanding(val device: MijiaDevice, val index: Int, val start: Offset)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OverlayDeviceCard(
     dev: MijiaDevice,
     isOn: Boolean,
-    isHidden: Boolean,
-    manageMode: Boolean,
+    modifier: Modifier,
     statusText: String,
     onTap: () -> Unit,
-    onLongPress: () -> Unit,
-    onMoveLeft: () -> Unit,
-    onMoveRight: () -> Unit,
-    onToggleHide: () -> Unit,
+    onLongPress: (() -> Unit)?,
 ) {
     val colors = COUITheme.colorScheme
     val styles = COUITheme.textStyles
-    val bgColor = when {
-        isHidden -> colors.cardBackground.copy(alpha = 0.45f)
-        isOn -> colors.primary.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
-        else -> colors.labelPrimary.copy(alpha = if (colors.isDark) 0.075f else 0.05f)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(bgColor)
-            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            !dev.isOnline -> colors.labelTertiary
-                            isOn -> colors.primary
-                            else -> colors.primary.copy(alpha = 0.70f)
-                        },
-                    ),
-            )
-            Text(
-                text = dev.roomName.ifBlank { "默认房间" },
-                style = styles.bodyS,
-                color = colors.labelSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    val context = LocalContext.current
+    val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, dev.did, dev.iconUrl) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val url = DeviceIconRepository.resolveIconUrl(context, dev)
+                DeviceIconRepository.getCachedBitmap(context, url)
+                    ?: DeviceIconRepository.getOrDownloadPngBytes(context, url)?.let {
+                        android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)
+                    }
+            }.getOrNull()
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = dev.name,
-            style = styles.bodyM,
-            color = colors.labelPrimary,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (isHidden) "已隐藏 · $statusText" else statusText,
-            style = styles.bodyS,
-            color = if (isOn) colors.primary else colors.labelSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (manageMode) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton(modifier = Modifier.weight(1f), text = "前移", onClick = onMoveLeft)
-                TextButton(modifier = Modifier.weight(1f), text = if (isHidden) "恢复" else "隐藏", onClick = onToggleHide)
-                TextButton(modifier = Modifier.weight(1f), text = "后移", onClick = onMoveRight)
+    }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+        .background(colors.labelPrimary.copy(alpha = if (colors.isDark) .10f else .06f))
+        .combinedClickable(onClick = onTap, onLongClick = onLongPress).padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(
+                if (isOn) colors.primary.copy(alpha = .35f) else colors.labelPrimary.copy(alpha = .12f)),
+                contentAlignment = Alignment.Center) {
+                val icon = bitmap
+                if (icon == null) Text(PanelTileLayout.label(dev.name).take(1))
+                else Image(icon.asImageBitmap(), null, Modifier.size(30.dp), alpha = if (dev.isOnline) 1f else .5f)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(PanelTileLayout.label(dev.name), style = styles.bodyM, color = colors.labelPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(PanelTileLayout.reading(statusText), style = styles.bodyS,
+                    color = if (isOn) colors.primary else colors.labelSecondary, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
             }
         }
+
+    }
+}
+
+// In-app previews inherit the root Scaffold's live panel backdrop.
+@Composable
+private fun PanelHost(standalone: Boolean, snackbar: SnackbarHostState, content: @Composable () -> Unit) {
+    if (standalone) {
+        Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(state = snackbar) }) {
+            content()
+        }
+    } else {
+        content()
     }
 }

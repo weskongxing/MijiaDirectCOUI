@@ -16,14 +16,12 @@ import com.mijiadirect.coui.engine.diag.TraceLogger
 import com.mijiadirect.coui.engine.safety.SafetyLockManager
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
+import com.mijiadirect.coui.core.idleWorkers
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 object VoiceCommandEngine {
-    private val batchPool = Executors.newFixedThreadPool(6) { r ->
-        Thread(r, "MijiaVoiceBatch").apply { isDaemon = true }
-    }
+    private val batchPool = idleWorkers("MijiaVoiceBatch", 6)
 
     private val ON_MARKERS = listOf("打开", "开启", "启动", "开下", "亮起")
     private val OFF_MARKERS = listOf("关闭", "关掉", "关上", "关了", "关下", "熄灭")

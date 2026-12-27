@@ -51,6 +51,7 @@ import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import com.mijiadirect.coui.core.idleWorkers
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
@@ -787,13 +788,45 @@ object MyDevicesHook {
         }
 
         dialog.show()
-        loadAndRenderTuner(act, cl, dialog, container, loadingTv, did, isDark)
+        loadAndRenderTuner(act, cl, SheetSession(dialog), container, loadingTv, did, isDark)
+    }
+
+    internal class SheetSession(
+        val host: Dialog? = null,
+        val close: () -> Unit = {},
+        val live: ((LinearLayout) -> Unit)? = null,
+        val changeVisibility: ((String?, String) -> Unit)? = null,
+        val menu: ((List<String>, (Int) -> Unit) -> Unit)? = null,
+        val confirm: ((Boolean) -> Boolean)? = null,
+    ) {
+        var active = true
+        val isShowing get() = host?.isShowing ?: active
+        fun dismiss() = host?.dismiss() ?: close()
+        fun openPanel(act: Activity, did: String) {
+            launchMijiaOrOverlay(act, did, openOverlay = true)
+            dismiss()
+        }
+    }
+
+    internal fun bindAppSheet(act: Activity, did: String, dark: Boolean, session: SheetSession): View {
+        val root = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(act, 16), 0, dp(act, 16), 0)
+        }
+        val loading = TextView(act).apply {
+            text = "正在加载设备状态…"
+            gravity = Gravity.CENTER
+            setTextColor(CouiSheetPalette.of(dark).textSecondary)
+        }
+        root.addView(loading, -1, dp(act, 96))
+        loadAndRenderTuner(act, act.classLoader, session, root, loading, did, dark)
+        return root
     }
 
     private fun loadAndRenderTuner(
         act: Activity,
         cl: ClassLoader,
-        dialog: Dialog,
+        dialog: SheetSession,
         container: LinearLayout,
         loadingTv: TextView?,
         did: String,
@@ -809,7 +842,7 @@ object MyDevicesHook {
                 if (sync?.getBoolean("ok") != true) mainHandler.post {
                     if (dialog.isShowing) Toast.makeText(act, "同步失败，显示上次状态", Toast.LENGTH_SHORT).show()
                 }
-                refreshSnapshotAsync(act, syncCloud = false)
+                if (dialog.host != null) refreshSnapshotAsync(act, syncCloud = false)
             }
             val bundle = HostProviderBridge.callProvider(
                 act.applicationContext,
@@ -842,8 +875,7 @@ object MyDevicesHook {
                     row.addView(makeChipButton(act, "重试", colors.activeGreen, Color.WHITE) {
                         container.removeView(row)
                         loadingTv.text = "正在加载设备状态…"
-                        dialog.show()
-        loadAndRenderTuner(act, cl, dialog, container, loadingTv, did, isDark)
+                        loadAndRenderTuner(act, cl, dialog, container, loadingTv, did, isDark)
                     })
                     container.addView(row)
                     return@post
@@ -860,7 +892,7 @@ object MyDevicesHook {
     private fun renderSheetContent(
         act: Activity,
         cl: ClassLoader,
-        dialog: Dialog,
+        dialog: SheetSession,
         container: LinearLayout,
         did: String,
         b: Bundle,
@@ -908,9 +940,17 @@ object MyDevicesHook {
             "在悬浮面板中打开",
             "复制型号与设备 ID",
         )
-        val labels = items.filterIndexed { index, _ -> canInvert || index != 1 }
+        fun visibility(key: String?, label: String) {
+            dialog.changeVisibility?.invoke(key, label)
+            loadAndRenderTuner(act, cl, dialog, container, null, did, isDark)
+        }
+        val labels = items.filterIndexed { index, _ ->
+            (canInvert || index != 1) && (dialog.host != null || index != 2)
+        }.toMutableList()
+        if (dialog.changeVisibility != null && hidden.length() > 0) labels.add("恢复已隐藏的开关")
         val choose: (Int) -> Unit = { which ->
-            when (if (!canInvert && which >= 1) which + 1 else which) {
+            when (items.indexOf(labels[which])) {
+                -1 -> visibility(null, "")
                 0 -> {
                     loadAndRenderTuner(act, cl, dialog, container, null, did, isDark, syncDevices = true)
                 }
@@ -923,8 +963,7 @@ object MyDevicesHook {
                     }
                 }
                 2 -> {
-                    launchMijiaOrOverlay(act, did, openOverlay = true)
-                    dialog.dismiss()
+                    dialog.openPanel(act, did)
                 }
                 3 -> {
                     val cm = act.getSystemService(ClipboardManager::class.java)
@@ -933,59 +972,64 @@ object MyDevicesHook {
                 }
             }
         }
-        val toolbar = HostSheetUi.toolbar(act, labels, { dialog.dismiss() }, choose)
-        val header = toolbar ?: run {
-            val topBar = LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            }
-            val closePill = (TextView(act).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(act, 999).toFloat()
-                    setColor(palette.pillBg)
+        if (dialog.menu != null) {
+            dialog.menu(labels, choose)
+        } else {
+            val toolbar = HostSheetUi.toolbar(act, labels, { dialog.dismiss() }, choose)
+            val header = toolbar ?: run {
+                val topBar = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 }
-            }).apply {
-                text = "关闭"
-                setTextColor(palette.textPrimary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                paint.isFakeBoldText = true
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, 0)
-                layoutParams = LinearLayout.LayoutParams(dp(act, 60), dp(act, 40))
-                setOnClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    dialog.dismiss()
+                val closePill = (TextView(act).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(act, 999).toFloat()
+                        setColor(palette.pillBg)
+                    }
+                }).apply {
+                    text = "关闭"
+                    setTextColor(palette.textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    paint.isFakeBoldText = true
+                    gravity = Gravity.CENTER
+                    setPadding(0, 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(dp(act, 60), dp(act, 40))
+                    setOnClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        dialog.dismiss()
+                    }
                 }
+                topBar.addView(closePill)
+                topBar.addView(View(act).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                })
+                val overflowBtn = CouiOverflowDotsView(act, palette).apply {
+                    contentDescription = "更多选项"
+                    layoutParams = LinearLayout.LayoutParams(dp(act, 40), dp(act, 40))
+                    isClickable = true
+                    setOnClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        HostSheetUi.menu(it, labels, choose)
+                    }
+                }
+                topBar.addView(overflowBtn)
+                topBar
             }
-            topBar.addView(closePill)
-            topBar.addView(View(act).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            container.addView(header, LinearLayout.LayoutParams(-1, -2).apply {
+                if (toolbar != null) {
+                    leftMargin = -container.paddingLeft
+                    rightMargin = -container.paddingRight
+                }
             })
-            val overflowBtn = CouiOverflowDotsView(act, palette).apply {
-                contentDescription = "更多选项"
-                layoutParams = LinearLayout.LayoutParams(dp(act, 40), dp(act, 40))
-                isClickable = true
-                setOnClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    HostSheetUi.menu(it, labels, choose)
-                }
-            }
-            topBar.addView(overflowBtn)
-            topBar
+
         }
-        container.addView(header, LinearLayout.LayoutParams(-1, -2).apply {
-            if (toolbar != null) {
-                leftMargin = -container.paddingLeft
-                rightMargin = -container.paddingRight
-            }
-        })
 
         // 2. Scrollable Body (bounded in onMeasure & claims touch scroll inside COUIBottomSheetDialog!)
         val maxScrollPx = (act.resources.displayMetrics.heightPixels * 0.95f).toInt()
         val scrollHost: ViewGroup = CouiMaxHeightScrollView(act, maxScrollPx).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(act, if (toolbar == null) 12 else 4)
+                topMargin = dp(act, if (dialog.host == null) 0 else 4)
             }
         }
         val body = LinearLayout(act).apply {
@@ -1192,6 +1236,7 @@ object MyDevicesHook {
                     return@setOnClickListener
                 }
                 val requested = !currentPowerOn
+                if (dialog.confirm?.invoke(requested) == true) return@setOnClickListener
                 powerCircle.isEnabled = false
                 worker.execute {
                     val result = submit(ProviderContract.METHOD_TOGGLE_DEVICE, did,
@@ -1206,7 +1251,7 @@ object MyDevicesHook {
                         (metaRow.tag as? View)?.let { dot ->
                             (dot.background as? GradientDrawable)?.setColor(if (currentPowerOn) palette.activeGreen else palette.textSecondary)
                         }
-                        refreshSnapshotAsync(act, syncCloud = false)
+                        if (dialog.host != null) refreshSnapshotAsync(act, syncCloud = false)
                     }
                 }
             }
@@ -1251,7 +1296,8 @@ object MyDevicesHook {
             }
             body.addView(heroRow)
         }
-        if (isCamera || !online) {
+        if (isCamera && online) dialog.live?.invoke(body)
+        if ((isCamera && dialog.host != null) || !online) {
             val heroRow = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
@@ -1262,8 +1308,7 @@ object MyDevicesHook {
             }
             if (isCamera && online) {
                 val (camCol, _) = makeCouiHeroCircleColumn(act, palette, 56, HeroGlyph.CAMERA, "悬浮实况", online) {
-                    launchMijiaOrOverlay(act, did, openOverlay = true)
-                    dialog.dismiss()
+                    dialog.openPanel(act, did)
                 }
                 heroRow.addView(camCol)
             }
@@ -1395,9 +1440,39 @@ object MyDevicesHook {
         // 6. Multi-Gang Sub-Channels
         if (subChannels.isNotEmpty() && online) {
             body.addView(makeCouiSectionHeader(act, "分路开关", palette))
-            val subCard = makeCouiCard(act, palette.cardBg)
-            subChannels.forEachIndexed { idx, sub ->
-                if (idx > 0) subCard.addView(makeCouiDivider(act, palette))
+            val subCard = makeCouiCard(act, palette.cardBg).apply { setPadding(paddingLeft, 0, paddingRight, 0) }
+            val available = subChannels.filter { it.optBoolean("online") }
+            if (available.size > 1 && !hidden.has("sub:__master__")) {
+                val master = makeCouiSwitchRow(act, palette, "一键总控（全开 / 全关）",
+                    available.any { it.optBoolean("powerOn") }) { checked ->
+                    // Use the same provider checks as individual channels, including safety lock.
+                    subCard.isEnabled = false
+                    for (i in 0 until subCard.childCount) subCard.getChildAt(i).isEnabled = false
+                    worker.execute {
+                        for (channel in available) {
+                            val id = channel.optString("did")
+                            val result = HostProviderBridge.callProvider(act.applicationContext,
+                                ProviderContract.METHOD_TOGGLE_DEVICE, id, Bundle().apply {
+                                    putString("did", id)
+                                    putBoolean("targetOn", checked)
+                                })
+                            if (result?.getBoolean("ok") != true) {
+                                mainHandler.post {
+                                    Toast.makeText(act, result?.getString("message") ?: "分路控制未完成", Toast.LENGTH_SHORT).show()
+                                }
+                                break
+                            }
+                        }
+                        mainHandler.post {
+                            if (dialog.isShowing && container.tag === panelSession)
+                                loadAndRenderTuner(act, cl, dialog, container, null, did, isDark)
+                        }
+                    }
+                }
+                subCard.addView(master)
+            }
+            subChannels.forEach { sub ->
+                if (subCard.childCount > 0) subCard.addView(makeCouiDivider(act, palette))
                 val subDid = sub.optString("did")
                 val subOn = sub.optBoolean("powerOn", false)
                 subCard.addView(makeCouiSwitchRow(act, palette, sub.optString("name"), subOn) { checked ->
@@ -1407,9 +1482,17 @@ object MyDevicesHook {
                             subDid,
                             Bundle().apply { putString("did", subDid); putBoolean("targetOn", checked) },
                         )
-                        refreshSnapshotAsync(act, syncCloud = false)
+                        if (dialog.host != null) refreshSnapshotAsync(act, syncCloud = false)
+                        mainHandler.post {
+                            if (dialog.isShowing && container.tag === panelSession)
+                                loadAndRenderTuner(act, cl, dialog, container, null, did, isDark)
+                        }
                     }
                 }.apply {
+                    if (dialog.changeVisibility != null) setOnLongClickListener {
+                        visibility("sub:$subDid", sub.optString("name"))
+                        true
+                    }
                     if (!sub.optBoolean("online")) {
                         alpha = 0.5f
                         isEnabled = false
@@ -1503,7 +1586,7 @@ object MyDevicesHook {
                             writeSliderVal(pVal)
                         })
                     }
-                    pScroll.addView(pRow)
+                    fillChipRow(pScroll, pRow)
                     card.addView(pScroll)
                 }
                 body.addView(card)
@@ -1556,7 +1639,7 @@ object MyDevicesHook {
                     chipViews.add(valInt to tv)
                     chipRow.addView(tv)
                 }
-                hScroll.addView(chipRow)
+                fillChipRow(hScroll, chipRow)
                 card.addView(hScroll)
                 body.addView(card)
             }
@@ -1609,7 +1692,7 @@ object MyDevicesHook {
             }
             mainHandler.postDelayed(poll, if (switches.any { !it.optBoolean("known", true) }) 4000L else 30000L)
             body.addView(makeCouiSectionHeader(act, "功能开关", palette))
-            val swCard = makeCouiCard(act, palette.cardBg)
+            val swCard = makeCouiCard(act, palette.cardBg).apply { setPadding(paddingLeft, 0, paddingRight, 0) }
             switches.forEachIndexed { idx, sw ->
                 if (idx > 0) swCard.addView(makeCouiDivider(act, palette))
                 val siid = sw.optInt("siid")
@@ -1646,6 +1729,10 @@ object MyDevicesHook {
                     (row.getChildAt(0) as TextView).text = "${row.tag} · 未同步"
                 }
                 rows[sw.optString("key")] = row
+                if (dialog.changeVisibility != null) row.setOnLongClickListener {
+                    visibility(sw.optString("key"), sw.optString("name"))
+                    true
+                }
                 swCard.addView(row)
             }
             body.addView(swCard)
@@ -1675,14 +1762,13 @@ object MyDevicesHook {
                     }
                 })
             }
-            aScroll.addView(aRow)
+            fillChipRow(aScroll, aRow)
             actCard.addView(aScroll)
             body.addView(actCard)
         }
 
-        // 11. General Settings Section (Countdown + Native COUI List Card `更多控制 >`)
-        body.addView(makeCouiSectionHeader(act, "通用设置", palette))
         if (hasPowerSwitch && online && b.getBoolean("canSchedule", false)) {
+            body.addView(makeCouiSectionHeader(act, "通用设置", palette))
             val timerLabel = if (b.getBoolean("hardwareCountdown")) "定时关机" else "模块定时关机"
             val cdCard = makeCouiCard(act, palette.cardBg)
             var activeCdMin = b.getInt("providerCountdownMin", 0)
@@ -1741,49 +1827,13 @@ object MyDevicesHook {
             body.addView(cdCard)
         }
 
-        // Native ColorOS 17 Navigation Card (matching `耳机设置 >` / `更多设置 >`)
-        val moreCard = makeCouiCard(act, palette.cardBg).apply {
-            isClickable = true
-            setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                launchMijiaOrOverlay(act, did, openOverlay = true)
-                dialog.dismiss()
-            }
-        }
-        val moreRow = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val moreTextCol = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        moreTextCol.addView(TextView(act).apply {
-            text = "更多控制"
-            setTextColor(palette.textPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            paint.isFakeBoldText = true
-        })
-        moreTextCol.addView(TextView(act).apply {
-            text = "在悬浮面板中查看更多参数与设备选项"
-            setTextColor(palette.textSecondary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, dp(act, 3), 0, 0)
-        })
-        moreRow.addView(moreTextCol)
-        moreRow.addView(CouiChevronView(act, palette.textSecondary).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(act, 18), dp(act, 18))
-        })
-        moreCard.addView(moreRow)
-        body.addView(moreCard)
-
         scrollHost.addView(body)
         container.addView(scrollHost)
     }
 
     private fun makeCouiCard(ctx: Context, bg: Int): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(ctx, 18), dp(ctx, 16), dp(ctx, 18), dp(ctx, 16))
+        setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 16))
         background = GradientDrawable().apply {
             cornerRadius = dp(ctx, 24).toFloat()
             setColor(bg)
@@ -1875,6 +1925,20 @@ object MyDevicesHook {
         unit.equals("seconds", true) -> "${(v / 60.0).roundToInt()}分"
         isFloat -> String.format(Locale.US, "%.1f", v)
         else -> v.roundToInt().toString()
+    }
+
+    private fun fillChipRow(scroll: HorizontalScrollView, row: LinearLayout) {
+        scroll.isFillViewport = true
+        for (i in 0 until row.childCount) {
+            val chip = row.getChildAt(i) as TextView
+            chip.gravity = Gravity.CENTER
+            chip.setSingleLine()
+            (chip.layoutParams as LinearLayout.LayoutParams).apply {
+                weight = 1f
+                if (i == row.childCount - 1) rightMargin = 0
+            }
+        }
+        scroll.addView(row)
     }
 
     private fun makeChipButton(
@@ -2001,7 +2065,7 @@ object MyDevicesHook {
     }
 
     // Serialize reads so a slow pre-sync snapshot cannot overwrite a newer one.
-    private val snapshotWorker = Executors.newSingleThreadExecutor()
+    private val snapshotWorker = idleWorkers("MijiaSnapshot")
 
     private fun refreshSnapshotAsync(act: Activity, syncCloud: Boolean) {
         val appCtx = act.applicationContext

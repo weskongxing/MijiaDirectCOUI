@@ -9,7 +9,7 @@ import com.mijiadirect.coui.core.store.MijiaStore
 import com.mijiadirect.coui.engine.diag.TraceLogger
 import com.mijiadirect.coui.ipc.ProviderContract
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import com.mijiadirect.coui.core.idleWorkers
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -18,12 +18,10 @@ object CountdownManager {
     private const val STALE_OVERDUE_MS = 6 * 3600_000L
     private const val DUE_TOLERANCE_MS = 1500L
 
-    private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
+    private val scheduler = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r: Runnable ->
         Thread(r, "MijiaCountdownTimer").apply { isDaemon = true }
-    }
-    private val worker = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "MijiaCountdownWorker").apply { isDaemon = true }
-    }
+    }.apply { removeOnCancelPolicy = true }
+    private val worker = idleWorkers("MijiaCountdownWorker")
     private val activeTasks = ConcurrentHashMap<String, ScheduledFuture<*>>()
     private val restored = AtomicBoolean(false)
 

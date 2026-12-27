@@ -298,7 +298,8 @@ object MijiaCloudClient {
                     nextPending.addAll(chunk)
                     continue
                 }
-                val foundInChunk = HashSet<String>()
+                // Logical channels may share one physical MIoT property. Index them once per batch.
+                val byProperty = chunk.groupBy { PropQuery(baseDeviceId(it.did), it.siid, it.piid) }
                 for (i in 0 until resArr.length()) {
                     val item = resArr.optJSONObject(i) ?: continue
                     if (item.optInt("code", -1) == 0 && item.has("value") && !item.isNull("value")) {
@@ -306,19 +307,14 @@ object MijiaCloudClient {
                         val siid = item.optInt("siid")
                         val piid = item.optInt("piid")
                         val v = item.get("value")
-                        val ts = item.optLong("updateTime", item.optLong("update_time", 0L))
-                        chunk.filter { baseDeviceId(it.did) == bDid && it.siid == siid && it.piid == piid }
-                            .forEach { q ->
-                                val key = "${q.did}.$siid.$piid"
-                                results[key] = v
-                                foundInChunk.add(key)
-                                MijiaStore.putCachedDeviceProp(q.did, siid, piid, v)
-                                if (ts > 0L) MijiaStore.putPropUpdateTimestamp(q.did, siid, piid, ts)
-                            }
+                        for (q in byProperty[PropQuery(bDid, siid, piid)].orEmpty()) {
+                            results["${q.did}.$siid.$piid"] = v
+                            MijiaStore.putCachedDeviceProp(q.did, siid, piid, v)
+                        }
                     }
                 }
                 chunk.forEach { q ->
-                    if ("${q.did}.${q.siid}.${q.piid}" !in foundInChunk) nextPending.add(q)
+                    if ("${q.did}.${q.siid}.${q.piid}" !in results) nextPending.add(q)
                 }
             }
             pending = nextPending

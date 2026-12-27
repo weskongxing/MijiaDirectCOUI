@@ -1,5 +1,18 @@
 package com.mijiadirect.coui.ui.safety
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.ui.input.pointer.pointerInput
+import com.mijiadirect.coui.ui.components.PromptDialog
+import io.github.suqi8.coui.kmp.basic.DropdownEntry
+import io.github.suqi8.coui.kmp.basic.DropdownItem
+import io.github.suqi8.coui.kmp.basic.DropdownDefaults
+import io.github.suqi8.coui.kmp.basic.TextField
+import io.github.suqi8.coui.kmp.layout.DialogButtonBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.popup.OverlayDropdownPopup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -45,12 +58,53 @@ fun SafetyLockPage(
     val autoKw = remember(rev) { SafetyLockManager.isAutoKeywordsEnabled(context) }
     val devices = remember(rev) { MijiaStore.getVisibleDevices(context) }
 
+    val words = remember(rev) { SafetyLockManager.keywords(context) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
+    fun save(next: List<String>) {
+        SafetyLockManager.saveKeywords(context, next)
+        rev++
+    }
+
     CouiPage(
         title = "高危设备安全锁",
         modifier = modifier,
         subtitle = "",
         onBack = onBack,
         topBarStyle = CouiTopBarStyle.Small,
+        overlays = {
+            val word = draft.trim()
+            val duplicate = (SafetyLockManager.CRITICAL_OUTLET_KEYWORDS.toList() + "智能门锁" +
+                words.filterNot { it == editing }).any { it.equals(word, ignoreCase = true) }
+            PromptDialog(editing != null, if (editing.isNullOrEmpty()) "添加关键词" else "编辑关键词",
+                onDismissRequest = { editing = null }) {
+                Column(Modifier.fillMaxWidth()) {
+                    TextField(value = draft, onValueChange = { draft = it },
+                        label = if (duplicate) "关键词已存在" else "设备名称关键词",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+                    DialogButtonBar(
+                        negative = DialogButtonBarAction("取消") { editing = null },
+                        positive = DialogButtonBarAction("确定", recommended = true, enabled = word.isNotBlank() && !duplicate) {
+                            val old = editing ?: return@DialogButtonBarAction
+                            save(if (old.isEmpty()) words + word else words.map { if (it == old) word else it })
+                            editing = null
+                        },
+                    )
+                }
+            }
+            PromptDialog(deleting != null, "删除关键词？",
+                "删除「${deleting.orEmpty()}」后，仅匹配该词的设备将失去自动保护。",
+                onDismissRequest = { deleting = null }) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction("取消") { deleting = null },
+                    positive = DialogButtonBarAction("删除") {
+                        save(words.filterNot { it == deleting })
+                        deleting = null
+                    },
+                )
+            }
+        },
     ) {
         item(key = "lock_master") {
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -90,6 +144,26 @@ fun SafetyLockPage(
                                 SafetyLockManager.CRITICAL_OUTLET_KEYWORDS.forEach { kw ->
                                     Chip(label = kw, selected = autoKw, onClick = {})
                                 }
+                                words.forEach { kw -> key(kw) {
+                                    var open by remember { mutableStateOf(false) }
+                                    Box {
+                                        Chip(label = kw, selected = autoKw, onClick = {})
+                                        Box(Modifier.matchParentSize().pointerInput(kw) {
+                                            detectTapGestures(onLongPress = { open = true })
+                                        })
+                                        OverlayDropdownPopup(
+                                            entry = DropdownEntry(listOf(
+                                                DropdownItem("编辑", onClick = { draft = kw; editing = kw }),
+                                                DropdownItem("删除", onClick = { deleting = kw }),
+                                            )),
+                                            show = open, onDismiss = { open = false }, onDismissFinished = {},
+                                            maxHeight = null, dropdownColors = DropdownDefaults.dropdownColors(),
+                                            renderInRootScaffold = true,
+                                        )
+                                    }
+                                } }
+                                Chip(label = "＋", selected = false, minWidth = 52.dp,
+                                    onClick = { draft = ""; editing = "" })
                             }
                         }
                     }
@@ -109,13 +183,14 @@ fun SafetyLockPage(
                 Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     CardListGroup {
                         devices.forEach { dev ->
-                            val isAuto = SafetyLockManager.isAutoProtectedDevice(dev)
+                            val isAuto = enabled && autoKw && SafetyLockManager.isAutoProtectedDevice(dev, words)
                             val isProtected = SafetyLockManager.isDeviceProtected(context, dev)
                             val badge = when {
+                                !enabled -> "安全锁已关闭"
                                 isAuto && isProtected -> "自动保护"
-                                isAuto && !isProtected -> "已豁免"
-                                !isAuto && isProtected -> "手动保护"
-                                else -> dev.roomName.ifBlank { "默认房间" }
+                                isAuto -> "已豁免"
+                                isProtected -> "手动保护"
+                                else -> "未保护"
                             }
                             item {
                                 CheckboxPreference(

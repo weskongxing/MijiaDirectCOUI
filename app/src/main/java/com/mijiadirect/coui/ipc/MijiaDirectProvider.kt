@@ -32,24 +32,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FileNotFoundException
 import java.util.UUID
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 class MijiaDirectProvider : ContentProvider() {
 
     companion object {
-        private val threadGen = AtomicInteger(1)
-        val bgExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
-            1,
-            2,
-            20L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue(),
-        ) { r ->
-            Thread(r, "MijiaProviderPool-${threadGen.getAndIncrement()}").apply { isDaemon = true }
-        }.apply { allowCoreThreadTimeOut(true) }
+        private val bgExecutor = com.mijiadirect.coui.core.idleWorkers("MijiaProviderPool")
 
         @Volatile
         private var pendingOverlayToken: String = ""
@@ -683,11 +670,10 @@ class MijiaDirectProvider : ContentProvider() {
             }
         }
         val master = MijiaStore.isMasterEnabled(ctx)
-        val hidden = MijiaStore.getHiddenQuickGridDids(ctx)
         val favs = MijiaStore.getFavoriteDids(ctx).toHashSet()
         val showAll = MijiaStore.isDeviceSpaceShowAll(ctx)
         val visible = MijiaStore.getVisibleDevices(ctx).filter { d ->
-            d.did !in hidden && (showAll || favs.isEmpty() || d.did in favs)
+            showAll || favs.isEmpty() || d.did in favs
         }.take(512)
         val powerMap = MijiaStore.getKnownPowerStates(ctx)
         val summaries = MijiaStore.getSensorSummaries(ctx)

@@ -62,7 +62,7 @@ object SafetyLockManager {
     fun setDeviceManualLockState(context: Context, dev: MijiaDevice, locked: Boolean) {
         val manual = getManualLockedDids(context).toMutableSet()
         val exempt = getExemptDids(context).toMutableSet()
-        val autoHit = isAutoProtectedDevice(dev)
+        val autoHit = isAutoKeywordsEnabled(context) && isAutoProtectedDevice(context, dev)
         if (locked) {
             exempt.remove(dev.did)
             exempt.remove(dev.baseDid)
@@ -82,14 +82,23 @@ object SafetyLockManager {
             meta.contains(":lock:") || meta.contains(".lock.") || dev.category.equals("lock", true)
     }
 
-    fun isAutoProtectedDevice(dev: MijiaDevice): Boolean {
+    fun keywords(context: Context) = MijiaStore.readStringSet(context, MijiaStore.KEY_SAFETY_CUSTOM_KEYWORDS).filter { it.isNotBlank() }
+
+    fun saveKeywords(context: Context, words: List<String>) =
+        MijiaStore.writeStringSet(context, MijiaStore.KEY_SAFETY_CUSTOM_KEYWORDS, words)
+
+    fun isAutoProtectedDevice(context: Context, dev: MijiaDevice) =
+        isAutoProtectedDevice(dev, keywords(context))
+
+    fun isAutoProtectedDevice(dev: MijiaDevice, custom: Collection<String> = emptyList()): Boolean {
         if (isSmartLockDevice(dev)) return true
         if (RichTunerBuilder.isSensorOnlyDevice(dev)) return false
         val nameLower = dev.name.lowercase(Locale.ROOT)
         val isPureLight = (dev.category.equals("light", true) || PURE_LIGHT_KEYWORDS.any { nameLower.contains(it) }) &&
             !nameLower.contains("插座") && !nameLower.contains("排插")
         if (isPureLight) return false
-        return CRITICAL_OUTLET_KEYWORDS.any { nameLower.contains(it) }
+        return CRITICAL_OUTLET_KEYWORDS.any { nameLower.contains(it) } ||
+            custom.any { it.isNotBlank() && nameLower.contains(it, ignoreCase = true) }
     }
 
     fun isDeviceProtected(context: Context, dev: MijiaDevice): Boolean {
@@ -98,7 +107,7 @@ object SafetyLockManager {
         if (dev.did in manual || dev.baseDid in manual) return true
         val exempt = getExemptDids(context)
         if (dev.did in exempt || dev.baseDid in exempt) return false
-        return isAutoKeywordsEnabled(context) && isAutoProtectedDevice(dev)
+        return isAutoKeywordsEnabled(context) && isAutoProtectedDevice(context, dev)
     }
 
     /**

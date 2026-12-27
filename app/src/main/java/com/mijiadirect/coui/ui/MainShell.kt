@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -138,6 +139,9 @@ private fun HomeTabsHost(
 ) {
     // overlayBackdrop captures content + FloatingNavigationBar so popups/dialogs render ABOVE
     // FloatingNavigationBar and still sample true live blur over the full window.
+    val sheetBlur = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val radius by androidx.compose.animation.core.animateDpAsState(
+        if (sheetBlur.value && themeConfig.materialBlurEnabled) 12.dp else 0.dp, label = "SheetBlur")
     val overlayBackdrop = rememberPageBackdrop()
     val overlayPopupBlur = rememberPopupMaterialBlur(overlayBackdrop)
     val navBackdrop = rememberPageBackdrop()
@@ -153,10 +157,12 @@ private fun HomeTabsHost(
         CompositionLocalProvider(
             LocalPopupMaterialBlur provides overlayPopupBlur,
             LocalPanelMaterialBlur provides overlayPopupBlur,
+            com.mijiadirect.coui.ui.components.LocalSheetBlur provides sheetBlur,
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .blur(radius)
                     .then(if (overlayBackdrop != null) Modifier.layerBackdrop(overlayBackdrop) else Modifier),
             ) {
                 Box(
